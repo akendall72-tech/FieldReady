@@ -383,7 +383,7 @@ export function mountDashboard(root, { profile }) {
       return `
         <div class="hero dash-hero">
           <div>
-            <p class="eyebrow">${escape(profile.organizations?.name ? `${profile.organizations.name} · Field Ready` : "Field Ready")}</p>
+            <p class="eyebrow">${escape(profile.organizations?.name ? `${profile.organizations.name} · Field Status` : "Field Status")}</p>
             <h1>${escape(scopeWords())}</h1>
             <p>Your machines' inspections and subscriptions at a glance. ${escape(updatedWords())}</p>
           </div>

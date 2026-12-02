@@ -1,5 +1,5 @@
 // The welcome page invitation and password emails open (welcome.html#token_hash=…&type=recovery).
-// On an iPhone or iPad with the Field Ready app, iOS opens the link in the app instead (a Universal
+// On an iPhone or iPad with the Field Status app, iOS opens the link in the app instead (a Universal
 // Link: .well-known/apple-app-site-association names the app), which signs the person in and asks for
 // their password. Here, anywhere, they choose the password on the page. The token is used once:
 // whichever uses it first, the other then says the link was already used. The page never hands the
@@ -9,7 +9,7 @@
 // else's information.
 //
 // Opened from Agri-Barn (#…&type=magiclink, from the agri-barn server function): the person already
-// signed in there and chose to open Field Ready, so there's no password to choose. On a computer it signs
+// signed in there and chose to open Field Status, so there's no password to choose. On a computer it signs
 // them in to the staff website and goes there; on a phone without the app it offers the website or the
 // app. That sign-in is kept, as the staff website's own is.
 
@@ -31,7 +31,7 @@ function page(title, lead, body) {
     <main class="signin">
       <div class="signin-card">
         <div class="hero">
-          <p class="eyebrow">Field Ready</p>
+          <p class="eyebrow">Field Status</p>
           <h1>${escape(title)}</h1>
           ${lead ? `<p>${escape(lead)}</p>` : ""}
         </div>
@@ -42,7 +42,7 @@ function page(title, lead, body) {
 
 function getTheApp(then = "come back to the email and tap the button again") {
   return APP_DOWNLOAD_URL
-    ? `<p class="hint">Don't have the app yet? <a href="${escape(APP_DOWNLOAD_URL)}">Get the Field Ready app</a>, then ${then}.</p>`
+    ? `<p class="hint">Don't have the app yet? <a href="${escape(APP_DOWNLOAD_URL)}">Get the Field Status app</a>, then ${then}.</p>`
     : `<p class="hint">Don't have the app yet? Ask whoever invited you how to get it, then ${then}.</p>`;
 }
 
@@ -50,16 +50,16 @@ function renderStart(message = "") {
   if (!link) {
     page("Choose your password", "", `
       <div class="card">
-        <p>This page needs the link from your Field Ready email. Open the email and tap <strong>Choose Your Password</strong> again.</p>
-        <p class="hint">Already chose a password? Sign in to the Field Ready app with it.</p>
+        <p>This page needs the link from your Field Status email. Open the email and tap <strong>Choose Your Password</strong> again.</p>
+        <p class="hint">Already chose a password? Sign in to the Field Status app with it.</p>
       </div>`);
     return;
   }
-  page("Choose your password", "Your Field Ready login is ready. Choose your password to start using it.", `
+  page("Choose your password", "Your Field Status login is ready. Choose your password to start using it.", `
     ${onPhone ? `
       <div class="card welcome-app">
-        <p><strong>Have the Field Ready app?</strong> The email's button opens it on this phone. If it opened this page
-          instead, go back to the email, press and hold the button, and choose <strong>Open in “Field Ready”</strong>.</p>
+        <p><strong>Have the Field Status app?</strong> The email's button opens it on this phone. If it opened this page
+          instead, go back to the email, press and hold the button, and choose <strong>Open in “Field Status”</strong>.</p>
         ${getTheApp()}
       </div>
       <p class="welcome-or">or choose it here</p>` : ""}
@@ -68,7 +68,7 @@ function renderStart(message = "") {
       <label>New password again <input name="confirmation" type="password" autocomplete="new-password" required></label>
       ${message ? `<p class="form-error" role="alert">${escape(message)}</p>` : ""}
       <button class="primary" type="submit">Save Password</button>
-      <p class="hint">At least 10 characters. You'll sign in to the Field Ready app with it.</p>
+      <p class="hint">At least 10 characters. You'll sign in to the Field Status app with it.</p>
     </form>`);
   root.querySelector("[data-choose]").addEventListener("submit", choose);
 }
@@ -76,7 +76,7 @@ function renderStart(message = "") {
 // ---------------------------------------------------------------- from Agri-Barn
 
 async function continueOnWebsite() {
-  page("Opening Field Ready", "Signing you in…", "");
+  page("Opening Field Status", "Signing you in…", "");
   const site = globalThis.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
   });
@@ -85,7 +85,7 @@ async function continueOnWebsite() {
   if (error) {
     page("This link didn't work", "", `
       <div class="card">
-        <p>${escape(linkProblem(error).replace("Ask whoever invited you to send a new one.", "Open Field Ready from Agri-Barn again."))}</p>
+        <p>${escape(linkProblem(error).replace("Ask whoever invited you to send a new one.", "Open Field Status from Agri-Barn again."))}</p>
       </div>`);
     return;
   }
@@ -94,11 +94,11 @@ async function continueOnWebsite() {
 
 function renderFromAgriBarn() {
   if (!onPhone) return continueOnWebsite();
-  page("Open Field Ready", "You came from Agri-Barn, so you're ready to go.", `
+  page("Open Field Status", "You came from Agri-Barn, so you're ready to go.", `
     <div class="card welcome-app">
-      <p><strong>Have the Field Ready app?</strong> Agri-Barn opens it signed in. If this page opened instead, go back to
-        Agri-Barn and tap <strong>Open Field Ready</strong> again once the app is installed.</p>
-      ${getTheApp("go back to Agri-Barn and tap Open Field Ready again")}
+      <p><strong>Have the Field Status app?</strong> Agri-Barn opens it signed in. If this page opened instead, go back to
+        Agri-Barn and tap <strong>Open Field Status</strong> again once the app is installed.</p>
+      ${getTheApp("go back to Agri-Barn and tap Open Field Status again")}
     </div>
     <p class="welcome-or">or</p>
     <div class="card">
@@ -137,10 +137,10 @@ function renderDone(email, role) {
   const staff = role && role !== "customer";
   page("You're all set", "", `
     <div class="card">
-      <p>Your password is saved. Sign in to the Field Ready app${email ? ` with <strong>${escape(email)}</strong>` : ""} and your new password.</p>
+      <p>Your password is saved. Sign in to the Field Status app${email ? ` with <strong>${escape(email)}</strong>` : ""} and your new password.</p>
       ${staff ? `<p>You can also use the <a href="./">staff website</a> with the same email and password.</p>` : ""}
       ${getTheApp("sign in")}
-      <p class="hint">Need help? Read the <a href="guide.html">Field Ready Field Guide</a>.</p>
+      <p class="hint">Need help? Read the <a href="guide.html">Field Status Field Guide</a>.</p>
     </div>`);
 }
 
@@ -148,7 +148,7 @@ function renderFailed(message) {
   page("This link didn't work", "", `
     <div class="card">
       <p>${escape(message)}</p>
-      <p class="hint">Already chose a password? Sign in to the Field Ready app with it.</p>
+      <p class="hint">Already chose a password? Sign in to the Field Status app with it.</p>
     </div>`);
 }
 

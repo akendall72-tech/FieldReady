@@ -103,7 +103,7 @@ function fromAgriBarn(person, can) {
  * Why `viewer` can't remove `person`'s login, in plain words, or null when they can. Owners remove logins
  * (the people function's deleteLogin, which keeps their records): never their own, never the only owner,
  * and never someone who signs in from Agri-Barn, whom Agri-Barn would give a new login the next time they
- * open Field Ready from there. Turning their access off keeps them out instead: Agri-Barn leaves an
+ * open Field Status from there. Turning their access off keeps them out instead: Agri-Barn leaves an
  * owner's switch alone.
  */
 export function removeProblem(viewer, person, people = []) {
@@ -111,7 +111,7 @@ export function removeProblem(viewer, person, people = []) {
   if (viewer.id === person.id) return "You can't remove yourself.";
   if (isLastOwner(person, people)) return "They're the only owner. Make someone else an owner first.";
   if (person.agri_barn_user) {
-    return "They sign in from Agri-Barn, which would give them a new login the next time they open Field Ready from there. Turn off their access instead (it stays off), or take away their Field Ready access in Agri-Barn.";
+    return "They sign in from Agri-Barn, which would give them a new login the next time they open Field Status from there. Turn off their access instead (it stays off), or take away their Field Status access in Agri-Barn.";
   }
   return null;
 }

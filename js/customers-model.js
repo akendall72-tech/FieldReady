@@ -39,7 +39,7 @@ export function newLoginProblems(login, people = [], invitations = []) {
   const email = String(login.email ?? "").trim().toLowerCase();
   if (!String(login.full_name ?? "").trim()) found.push("Enter the name of the person who'll sign in.");
   if (!isEmail(email)) found.push("Enter a valid email address.");
-  else if (people.some((p) => p.email === email)) found.push("That email already has a Field Ready login.");
+  else if (people.some((p) => p.email === email)) found.push("That email already has a Field Status login.");
   else if (invitations.some((i) => i.email === email)) found.push("That email is waiting for a login. Cancel it first.");
   return found;
 }

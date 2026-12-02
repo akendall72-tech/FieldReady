@@ -1,5 +1,5 @@
 // The Organizations page, only for platform admins (public.platform_admins): every dealer using
-// Field Ready, setting up a new one with its first owner, who runs it from there, renaming one
+// Field Status, setting up a new one with its first owner, who runs it from there, renaming one
 // (only platform admins can, since 20261124100000_organization_names.sql), and setting its level
 // (how many staff logins it can have, 20261128100000_organization_levels.sql). Everything
 // goes through the `people` server function; the page shows names and counts only, never another
@@ -60,7 +60,7 @@ export function mountOrganizations(root, { profile }) {
       <div class="toolbar">
         <div>
           <h1>Organizations</h1>
-          <p class="meta">Every dealer using Field Ready. You set up each one and its first owner; the owner runs it from there.</p>
+          <p class="meta">Every dealer using Field Status. You set up each one and its first owner; the owner runs it from there.</p>
         </div>
         <div class="actions">
           <button class="primary" data-action="add"${attr("disabled", state.adding || state.busy)}>New Organization</button>
@@ -81,7 +81,7 @@ export function mountOrganizations(root, { profile }) {
       return `
         <div class="card handover" role="status">
           <h2>${reset ? "Password link sent to" : "Invitation sent to"} ${escape(handover.name)}</h2>
-          <p>Field Ready emailed <strong>${escape(handover.email)}</strong> a link to choose ${reset ? "a new" : "their"} password${reset ? "" : `,
+          <p>Field Status emailed <strong>${escape(handover.email)}</strong> a link to choose ${reset ? "a new" : "their"} password${reset ? "" : `,
             then set up ${escape(handover.organizationName)} on the website`}. The link works once; if it expires, use
             <strong>New Password Link</strong>.</p>
           <button class="link" data-action="dismiss-handover">Done</button>
@@ -123,7 +123,7 @@ export function mountOrganizations(root, { profile }) {
         <p class="hint">Create makes the organization, its first store, and the owner's login, and emails the owner a link to
           choose their password. It also loads the default option lists, the Guidance forms, and the Precision Planting and
           starter Machine forms.
-          The email can't already have a Field Ready login: each login belongs to one organization. The level sets how many
+          The email can't already have a Field Status login: each login belongs to one organization. The level sets how many
           staff logins (owners, admins, and employees) it can have; customer logins don't count. You can change it later.</p>
         <p class="form-error" data-new-problems>${started ? escape(problems[0] ?? "") : ""}</p>
         <div class="actions">

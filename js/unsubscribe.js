@@ -16,7 +16,7 @@ function page(title, body) {
     <main class="signin">
       <div class="signin-card">
         <div class="hero">
-          <p class="eyebrow">Field Ready</p>
+          <p class="eyebrow">Field Status</p>
           <h1>${escape(title)}</h1>
         </div>
         ${body}
@@ -37,7 +37,7 @@ function renderStart(message = "") {
       <p>Stop getting offers from your dealer by email?</p>
       ${message ? `<p class="form-error">${escape(message)}</p>` : ""}
       <div class="actions"><button class="primary" data-action="stop">Stop Offer Emails</button></div>
-      <p class="hint">If you use the Field Ready app, offers still show there until you turn them off in its Settings (Show offers).</p>
+      <p class="hint">If you use the Field Status app, offers still show there until you turn them off in its Settings (Show offers).</p>
     </div>`);
 }
 
@@ -65,7 +65,7 @@ async function stop(button) {
         <p class="hint">Changed your mind? Ask ${escape(dealer)} to turn offer emails back on.</p>
       </div>`);
   } catch {
-    renderStart("Couldn't reach Field Ready. Check your connection and try again.");
+    renderStart("Couldn't reach Field Status. Check your connection and try again.");
   }
 }
 

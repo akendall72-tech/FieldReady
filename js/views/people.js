@@ -1,4 +1,4 @@
-// The People & stores page: who can sign in to Field Ready, with what role, at which store; the
+// The People & stores page: who can sign in to Field Status, with what role, at which store; the
 // stores themselves; and each store's contacts for customers. Customer logins are on the
 // Customers page.
 //
@@ -105,7 +105,7 @@ export function mountPeople(root, { profile }) {
       <div class="toolbar">
         <div>
           <h1>People &amp; stores</h1>
-          <p class="meta">Who can sign in to Field Ready, with what role, and at which store.</p>
+          <p class="meta">Who can sign in to Field Status, with what role, and at which store.</p>
         </div>
         <div class="actions">
           <button class="primary" data-action="add"${attr("disabled", state.adding || state.busy)}>Add Person</button>
@@ -230,7 +230,7 @@ export function mountPeople(root, { profile }) {
     return `
       <div class="card warning">
         <h2>Asked to delete their login</h2>
-        <p class="hint">These people asked in the Field Ready app for their account to be deleted. Delete Login removes the login for good;
+        <p class="hint">These people asked in the Field Status app for their account to be deleted. Delete Login removes the login for good;
           inspections they did and their machines stay as your organization's records. Decline keeps it (tell them why).</p>
         <ol class="person-list">
           ${state.deletionRequests.map((request) => `
@@ -343,7 +343,7 @@ export function mountPeople(root, { profile }) {
   /** Turns someone's access off, or back on. The database checks the rules (and the organization's level). */
   function setAccess(person, active) {
     const name = person.full_name || person.email;
-    if (!active && !confirm(`Turn off ${name}'s access? They can't sign in or sync until it's turned back on. Their inspections stay.${person.agri_barn_user ? " It stays off even when they open Field Ready from Agri-Barn." : ""}`)) return;
+    if (!active && !confirm(`Turn off ${name}'s access? They can't sign in or sync until it's turned back on. Their inspections stay.${person.agri_barn_user ? " It stays off even when they open Field Status from Agri-Barn." : ""}`)) return;
     return run(async () => {
       await api.savePerson(person, { active });
       await fetchAll();
@@ -357,7 +357,7 @@ export function mountPeople(root, { profile }) {
     if (problem) return notice(root, problem, "error");
     const name = person.full_name || person.email;
     const agriBarn = state.agriBarn.company
-      ? " If they also use Agri-Barn with Field Ready turned on there, opening Field Ready from Agri-Barn gives them a new login; to keep them out, turn off their access instead."
+      ? " If they also use Agri-Barn with Field Status turned on there, opening Field Status from Agri-Barn gives them a new login; to keep them out, turn off their access instead."
       : "";
     if (!confirm(`Remove ${name}'s login for good? They can't sign in again, and this can't be undone. Inspections they did and their machines stay with your organization.${agriBarn}`)) return;
     return run(async () => {
@@ -381,7 +381,7 @@ export function mountPeople(root, { profile }) {
             <select data-edit="location_id"${attr("disabled", !can.store || isOwnerRole)}>${isOwnerRole ? '<option value="">Every store (owners)</option>' : storeOptions(edits.location_id)}</select>
           </label>
         </div>
-        <label class="check"><input type="checkbox" data-edit="active"${attr("checked", edits.active)}${attr("disabled", !can.access)}> Can sign in to Field Ready</label>
+        <label class="check"><input type="checkbox" data-edit="active"${attr("checked", edits.active)}${attr("disabled", !can.access)}> Can sign in to Field Status</label>
         ${isOwner && !isOwnerRole && person.role !== "customer" && person.id !== viewer.id ? `
           <label class="check"><input type="checkbox" data-edit="can_manage_promotions"${attr("checked", edits.can_manage_promotions)}> Can manage promotions</label>
           <p class="hint">Writes and publishes offers for customers on the Promotions page, and sees every store's leads. Owners always can.</p>` : ""}
@@ -481,7 +481,7 @@ export function mountPeople(root, { profile }) {
     return `
       <div class="card">
         <h2>Agri-Barn</h2>
-        <p class="hint">Your organization is linked to Agri-Barn. Staff Agri-Barn gives Field Ready to open it from there and
+        <p class="hint">Your organization is linked to Agri-Barn. Staff Agri-Barn gives Field Status to open it from there and
           land at the store paired with their Agri-Barn location, as employees until you change their role. Their store
           follows Agri-Barn; to move someone, move them there.</p>
         ${locations === null
@@ -728,7 +728,7 @@ export function mountPeople(root, { profile }) {
       state.adding = false;
       await fetchAll();
       if (answer?.status === "existing") {
-        return `${name} already had a Field Ready login, so they can sign in now with their own password.`;
+        return `${name} already had a Field Status login, so they can sign in now with their own password.`;
       }
       state.handover = inviteResult(answer, { kind: "new", name, email });
       return inviteNotice(state.handover);

@@ -101,7 +101,7 @@ export function checklistWords(row, details) {
 export function reportFileName(row) {
   const day = row.finalized_at ? localDay(row.finalized_at) : "";
   const name = `${machineName(row)} ${day} report`.replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim();
-  return `${name || "Field Ready report"}.pdf`;
+  return `${name || "Field Status report"}.pdf`;
 }
 
 // ---------------------------------------------------------------- subscriptions

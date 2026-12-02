@@ -40,7 +40,7 @@ check("a customer can have several logins, by name", loginsFor(farmA, people).ma
 check("staff are never a customer's logins", loginsFor(farmA, people).every((p) => p.role === "customer"));
 check("a new login starts from the customer's name and email", newLogin(farmA).full_name === "Hillcrest Farms" && newLogin(farmA).email === "office@hillcrest.example");
 check("a complete login is fine", newLoginProblems({ full_name: "Hank", email: "new@hillcrest.example" }, people).length === 0);
-check("emails already used are caught", newLoginProblems({ full_name: "Hank", email: "HANK@hillcrest.example" }, people).includes("That email already has a Field Ready login."));
+check("emails already used are caught", newLoginProblems({ full_name: "Hank", email: "HANK@hillcrest.example" }, people).includes("That email already has a Field Status login."));
 check("waiting invitations are caught", newLoginProblems({ full_name: "Hank", email: "w@x.example" }, people, [{ email: "w@x.example" }]).some((p) => p.includes("waiting")));
 check("customers without an email need one entered", newLoginProblems(newLogin(farmB), people).includes("Enter a valid email address."));
 

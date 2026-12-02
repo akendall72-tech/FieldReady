@@ -1,7 +1,7 @@
 // Checklist rules shared by the editor. Pure functions, no page code, so they're tested on their own
 // (tests/checklist-model.test.mjs).
 //
-// A checklist is the JSON the Field Ready app reads (InspectionTemplate in the app). problems() applies
+// A checklist is the JSON the Field Status app reads (InspectionTemplate in the app). problems() applies
 // the same rules the app applies before it uses a published checklist, plus the shape the app needs
 // to read it at all, so nothing gets published that phones would skip.
 

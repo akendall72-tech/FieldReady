@@ -65,16 +65,16 @@ function renderSignIn(message = "") {
     <main class="signin">
       <div class="signin-card">
         <div class="hero">
-          <p class="eyebrow">Field Ready</p>
+          <p class="eyebrow">Field Status</p>
           <h1>Admin</h1>
-          <p>Dealer staff manage customers, machines, checklists, and options here; customers see their inspections and subscriptions and update their machines. Sign in with your Field Ready email and password.</p>
+          <p>Dealer staff manage customers, machines, checklists, and options here; customers see their inspections and subscriptions and update their machines. Sign in with your Field Status email and password.</p>
         </div>
         <form class="card" data-signin>
           <label>Email <input name="email" type="email" autocomplete="username" required></label>
           <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
           ${message ? `<p class="form-error" role="alert">${escape(message)}</p>` : ""}
           <button class="primary" type="submit">Sign In</button>
-          <p class="hint">Forgot your password or need an account? Ask your Field Ready owner.</p>
+          <p class="hint">Forgot your password or need an account? Ask your Field Status owner.</p>
           <p class="hint">New here? Read the <a class="guide-link" href="admin-guide.html" target="_blank" rel="noopener">Admin Website Guide</a>.</p>
         </form>
       </div>
@@ -117,13 +117,13 @@ function renderCode(session, message = "") {
         <div class="hero">
           <p class="eyebrow">Two-step sign-in</p>
           <h1>Enter your code</h1>
-          <p>Open your authenticator app and enter the 6-digit code for Field Ready.</p>
+          <p>Open your authenticator app and enter the 6-digit code for Field Status.</p>
         </div>
         <form class="card" data-code>
           <label>6-digit code <input name="code" inputmode="numeric" autocomplete="one-time-code" required></label>
           ${message ? `<p class="form-error" role="alert">${escape(message)}</p>` : ""}
           <button class="primary" type="submit">Verify</button>
-          <p class="hint">Signed in as ${escape(session.user.email)}. Lost your authenticator? Ask your Field Ready owner to reset your two-step sign-in.
+          <p class="hint">Signed in as ${escape(session.user.email)}. Lost your authenticator? Ask your Field Status owner to reset your two-step sign-in.
             <button class="link" type="button" data-signout>Sign Out</button></p>
         </form>
       </div>
@@ -155,9 +155,9 @@ function renderChoosePassword(profile, message = "") {
     <main class="signin">
       <div class="signin-card">
         <div class="hero">
-          <p class="eyebrow">Field Ready</p>
+          <p class="eyebrow">Field Status</p>
           <h1>Choose a password</h1>
-          <p>You signed in with a temporary password. Choose your own to keep using Field Ready. It works in the app too.</p>
+          <p>You signed in with a temporary password. Choose your own to keep using Field Status. It works in the app too.</p>
         </div>
         <form class="card" data-choose>
           <input name="username" type="email" autocomplete="username" value="${escape(profile.email)}" hidden>
@@ -196,7 +196,7 @@ function renderShell() {
   const pages = pagesFor(profile);
   root.innerHTML = `
     <header class="topbar">
-      <div class="brand"><span class="mark" aria-hidden="true"></span><span>Field Ready <strong>Admin</strong></span></div>
+      <div class="brand"><span class="mark" aria-hidden="true"></span><span>Field Status <strong>Admin</strong></span></div>
       <div class="who">
         <span>${escape(profile.full_name || profile.email)} · ${roleLabel}${profile.organizations?.name ? ` · ${escape(profile.organizations.name)}` : ""}</span>
         <a class="guide-link" href="${profile.role === "customer" ? "guide.html" : "admin-guide.html"}" target="_blank" rel="noopener">Guide</a>
@@ -308,11 +308,11 @@ async function show(session) {
     }
     const profile = await loadProfile(session.user.id);
     if (!profile || !profile.active) {
-      renderNoAccess(session.user.email, "Nobody has given this login access to Field Ready. Ask your Field Ready owner.");
+      renderNoAccess(session.user.email, "Nobody has given this login access to Field Status. Ask your Field Status owner.");
       return;
     }
     if (!EVERYONE.includes(profile.role) || (profile.role === "customer" && !profile.customer_id)) {
-      renderNoAccess(session.user.email, "This login can't use the website. Ask your Field Ready owner.");
+      renderNoAccess(session.user.email, "This login can't use the website. Ask your Field Status owner.");
       return;
     }
     profile.isPlatformAdmin = await isPlatformAdmin(profile.id);

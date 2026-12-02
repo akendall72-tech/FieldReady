@@ -1,10 +1,10 @@
-# Field Ready Admin
+# Field Status Admin
 
-The website Agri-Service staff use to manage Field Ready: customers and their machines (with
+The website Agri-Service staff use to manage Field Status: customers and their machines (with
 customers' app logins), inspection checklists (Guidance, Planter, Machine, and everyone's own
 Custom ones), and for owners and admins the machine options and people & stores (with each
 store's contacts for customers). It's plain HTML, CSS, and JavaScript that talks straight to the
-Field Ready Supabase project, so there's nothing to build or run on a server. GitHub Pages serves
+Field Status Supabase project, so there's nothing to build or run on a server. GitHub Pages serves
 it from this repository.
 
 The app itself, the database schema, and the access rules live in the private `FieldReadyApp`
@@ -31,15 +31,19 @@ with a finalized inspection can be archived but never deleted. The database enfo
 ## Security
 
 - `index.html` sets a content security policy: scripts, styles, and images only from this site,
-  and network calls only to Field Ready's Supabase project. Anything new from elsewhere (a font, a
+  and network calls only to Field Status's Supabase project. Anything new from elsewhere (a font, a
   library, another API) has to be added there, or it's blocked.
 - Libraries live in `vendor/`, checked against npm's checksum and pinned with an `integrity` hash.
-- The site has its own address, https://fieldready.agri-barn.com (`CNAME`; the github.io address
+- The site has its own address, https://fieldstatus.agri-barn.com (`CNAME`; the github.io address
   redirects there), so it no longer shares a browser origin (and its stored sign-in) with other Pages
   sites. Cloudflare's DNS record for it is DNS only.
+- The old address, https://fieldready.agri-barn.com (from before the rename to Field Status),
+  forwards here from its own small repo, `fieldready-redirect`: a page that sends each visit to the
+  same path, query, and link here, plus a copy of `.well-known/apple-app-site-association`. Pages
+  serves one address per repo, so it can't live in this one.
 - GitHub Pages can't send security headers, so `js/frame-guard.js`, loaded first by `index.html` and
   `welcome.html`, refuses to run inside another site's frame (clickjacking). Add it to any new page.
-- `.well-known/apple-app-site-association` lets iOS open `welcome.html` links in the Field Ready app (a
+- `.well-known/apple-app-site-association` lets iOS open `welcome.html` links in the Field Status app (a
   Universal Link), so no other app can catch a sign-in link. `.nojekyll` makes GitHub serve the folder.
 - Promotions (`js/views/promotions.js`, `js/promotions-model.js`): the conditions match the database's
   `private.condition_matches`; change both together. Customers never read offers from here.

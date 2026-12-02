@@ -38,7 +38,7 @@ export function mountAccount(root, { profile }) {
       </div>
       <div class="card">
         <h2>Two-step sign-in ${state.factors ? `<span class="role${factor ? " role-owner" : ""}">${factor ? "On" : "Off"}</span>` : ""}</h2>
-        <p>After your password, Field Ready asks for a 6-digit code from an authenticator app on your phone (such as
+        <p>After your password, Field Status asks for a 6-digit code from an authenticator app on your phone (such as
           Apple Passwords, Google Authenticator, or Microsoft Authenticator). Someone who learns your password still can't
           get in. The app asks for the code too.</p>
         ${profile.isPlatformAdmin && !factor ? '<p class="callout">You need two-step sign-in to manage organizations.</p>' : ""}
@@ -61,7 +61,7 @@ export function mountAccount(root, { profile }) {
           <li>In your authenticator app, add an account and scan this code:
             <img class="two-step-qr" src="${escape(qr)}" alt="QR code for your authenticator app" width="180" height="180"></li>
           <li>Can't scan? Enter this key instead: <code class="two-step-secret">${escape(secret)}</code></li>
-          <li>Enter the 6-digit code the app shows for Field Ready.</li>
+          <li>Enter the 6-digit code the app shows for Field Status.</li>
         </ol>
         <label>6-digit code <input name="code" inputmode="numeric" autocomplete="one-time-code" required></label>
         <p class="form-error" data-confirm-problem></p>

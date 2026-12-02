@@ -84,23 +84,23 @@ export function handoverMessage({ kind, organizationName, ownerName, email, link
     return [
       `Hi ${firstName},`,
       "",
-      `Here's a link to choose a new password for your Field Ready login (${email}, ${organizationName}). It works once:`,
+      `Here's a link to choose a new password for your Field Status login (${email}, ${organizationName}). It works once:`,
       link,
     ].join("\n");
   }
   return [
     `Hi ${firstName},`,
     "",
-    `Your Field Ready organization, ${organizationName}, is ready, and you're its owner. Your login is ${email}.`,
+    `Your Field Status organization, ${organizationName}, is ready, and you're its owner. Your login is ${email}.`,
     "",
     "1. Choose your password with this link (it works once):",
     `   ${link}`,
     `2. Sign in at ${site} with your email and that password.`,
     "3. Add your stores, people, and customers. Your option lists and forms are already loaded; change them to suit your shop.",
     "",
-    "You can also sign in to the Field Ready app with the same email and password.",
+    "You can also sign in to the Field Status app with the same email and password.",
     "",
     `Admin Website Guide: ${site}admin-guide.html`,
-    `Field Ready Field Guide: ${site}guide.html`,
+    `Field Status Field Guide: ${site}guide.html`,
   ].join("\n");
 }

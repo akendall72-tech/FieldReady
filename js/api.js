@@ -1,4 +1,4 @@
-// Talking to the Field Ready database. Every request runs as the signed-in person, so the same
+// Talking to the Field Status database. Every request runs as the signed-in person, so the same
 // access rules as the app apply: the website can't do anything their role doesn't allow.
 
 import { SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY } from "./config.js";
@@ -77,7 +77,7 @@ export async function verifyCode(factorId, code) {
 
 /** Starts setting up an authenticator: { id, totp: { qr_code, secret, uri } }. */
 export async function enrollAuthenticator() {
-  return unwrap(await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: "Field Ready" }));
+  return unwrap(await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: "Field Status", issuer: "Field Status" }));
 }
 
 /** Removes an authenticator (an unfinished set-up, or turning two-step off). */
@@ -358,7 +358,7 @@ export async function saveCustomerInspections(organizationId, on) {
 }
 
 /** The people server function this website expects: its VERSION (supabase/functions/people/index.ts). */
-export const EXPECTED_FUNCTION_VERSION = "2026-12-03";
+export const EXPECTED_FUNCTION_VERSION = "2026-12-05";
 
 /** The deployed people function's version, or null when it predates the version check. */
 export async function functionVersion() {
@@ -373,7 +373,7 @@ export async function functionVersion() {
 // ---------------------------------------------------------------- promotions
 
 /** The `offers` server function this website expects: its VERSION (supabase/functions/offers/index.ts). */
-export const EXPECTED_OFFERS_VERSION = "2026-11-30";
+export const EXPECTED_OFFERS_VERSION = "2026-12-05";
 
 /** The deployed offers function's version, or null when it isn't deployed (or predates the check). */
 export async function offersFunctionVersion() {

@@ -28,7 +28,7 @@ export function linkProblem(error) {
   if (/expired|invalid|not found|already/i.test(text) || error?.status === 403 || error?.code === "otp_expired") {
     return "This link has expired or was already used. Ask whoever invited you to send a new one.";
   }
-  if (/fetch|network/i.test(text)) return "Can't reach Field Ready. Check your connection and try again.";
+  if (/fetch|network/i.test(text)) return "Can't reach Field Status. Check your connection and try again.";
   return text || "This link didn't work. Ask whoever invited you to send a new one.";
 }
 

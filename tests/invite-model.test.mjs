@@ -31,7 +31,7 @@ check("a token with + and = reads back the same", same(linkToken("#token_hash=a%
 // Problems in plain words
 check("expired links", linkProblem({ message: "Email link is invalid or has expired", status: 403 }).startsWith("This link has expired or was already used."));
 check("used links", linkProblem({ code: "otp_expired" }).includes("already used"));
-check("no connection", linkProblem(new TypeError("Failed to fetch")).startsWith("Can't reach Field Ready"));
+check("no connection", linkProblem(new TypeError("Failed to fetch")).startsWith("Can't reach Field Status"));
 
 // After Send Invite
 {

@@ -1,5 +1,5 @@
 // The Customers & machines page: the customers this person may see, each with their machines and
-// (for owners and admins) the logins that let them see their equipment in the Field Ready app.
+// (for owners and admins) the logins that let them see their equipment in the Field Status app.
 //
 // Everyone on staff adds and edits customers and machines at their own store (owners at every
 // store); owners and admins also archive and delete them, and manage customer logins. A machine
@@ -85,7 +85,7 @@ export function mountCustomers(root, { profile }) {
       <div class="toolbar">
         <div>
           <h1>Customers &amp; machines</h1>
-          <p class="meta">Changes here reach phones at their next sync. Inspections are done in the Field Ready app.</p>
+          <p class="meta">Changes here reach phones at their next sync. Inspections are done in the Field Status app.</p>
         </div>
         ${canAdd ? `<div class="actions"><button class="primary" data-action="add-customer"${attr("disabled", state.busy || state.editing === "new")}>Add Customer</button></div>` : ""}
       </div>
@@ -502,7 +502,7 @@ export function mountCustomers(root, { profile }) {
       state.adding = null;
       state.login = null;
       await fetchAll();
-      if (answer?.status === "existing") return `${email} already had a Field Ready login, so it now sees ${customer.name}'s equipment.`;
+      if (answer?.status === "existing") return `${email} already had a Field Status login, so it now sees ${customer.name}'s equipment.`;
       state.handover = inviteResult(answer, { kind: "new", name, email });
       return inviteNotice(state.handover);
     });

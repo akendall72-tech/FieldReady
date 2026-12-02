@@ -20,4 +20,4 @@ export function lastUse(noted, signedInAt) {
 }
 
 /** What the sign-in screen says afterwards. */
-export const IDLE_MESSAGE = `You were signed out after ${IDLE_HOURS} hours without using Field Ready. Sign in again to carry on.`;
+export const IDLE_MESSAGE = `You were signed out after ${IDLE_HOURS} hours without using Field Status. Sign in again to carry on.`;

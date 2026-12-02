@@ -11,7 +11,7 @@ export function inviteCard(result) {
     return `
       <div class="card handover" role="status">
         <h2>${result.kind === "reset" ? "Password link sent" : "Invitation sent"}</h2>
-        <p>Field Ready emailed ${name} at <strong>${escape(result.email)}</strong> a link to choose
+        <p>Field Status emailed ${name} at <strong>${escape(result.email)}</strong> a link to choose
           ${result.kind === "reset" ? "a new" : "their"} password. The link works once. If it expires or doesn't arrive,
           use <strong>Send Password Link</strong>.</p>
         <button class="link" data-action="dismiss-handover">Done</button>
