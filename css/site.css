@@ -93,6 +93,8 @@ legend { font-weight: 700; padding: 0 6px; }
 .hero p { color: rgba(255, 255, 255, 0.86); }
 .eyebrow { color: var(--sprout) !important; text-transform: uppercase; letter-spacing: 0.12em; font-weight: 700; font-size: 0.8rem; font-stretch: expanded; }
 .signin .card button.primary { width: 100%; margin-top: 16px; }
+.signin-agri-barn { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hairline); }
+.signin-agri-barn button.secondary { width: 100%; }
 
 /* ---------- shell */
 

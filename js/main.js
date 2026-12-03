@@ -60,6 +60,11 @@ function pageFromAddress(profile = current.profile) {
 
 let current = { session: null, profile: null, page: null, leaveCheck: null };
 
+// Sign In with Agri-Barn: staff of a dealer that also uses Agri-Barn sign in there (their login made
+// from Agri-Barn has no password of its own), and Agri-Barn sends this tab back to welcome.html with a
+// one-time sign-in link (the agri-barn server function's signIn).
+const AGRI_BARN_SIGN_IN = "https://agri-barn.com/?open=inspect-app";
+
 function renderSignIn(message = "") {
   root.innerHTML = `
     <main class="signin">
@@ -75,11 +80,16 @@ function renderSignIn(message = "") {
           ${message ? `<p class="form-error" role="alert">${escape(message)}</p>` : ""}
           <button class="primary" type="submit">Sign In</button>
           <p class="hint">Forgot your password or need an account? Ask your Field Status owner.</p>
+          <div class="signin-agri-barn">
+            <button class="secondary" type="button" data-agri-barn>Sign In with Agri-Barn</button>
+            <p class="hint">Your dealer uses Agri-Barn? It opens Field Status signed in as you, with no password here.</p>
+          </div>
           <p class="hint">New here? Read the <a class="guide-link" href="admin-guide.html" target="_blank" rel="noopener">Admin Website Guide</a>.</p>
         </form>
       </div>
     </main>`;
   const form = root.querySelector("[data-signin]");
+  root.querySelector("[data-agri-barn]").addEventListener("click", () => { location.href = AGRI_BARN_SIGN_IN; });
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     const button = form.querySelector("button");
