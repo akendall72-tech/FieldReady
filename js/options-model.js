@@ -62,6 +62,18 @@ export const LISTS = [
     fixed: [],
   },
   {
+    id: "maintenance_task",
+    title: "Maintenance items",
+    about: "Offered when a farm or your staff add maintenance to a machine, for the equipment types each is used on. Fill in a default interval if you like; each machine's is set from its operator's manual when the item is added, and can be changed there.",
+    settings: [
+      { key: "meter", type: "meter", label: "Follows" },
+      { key: "every", type: "number", label: "Every", hint: "In the meter's units, like 250" },
+      { key: "months", type: "number", label: "Or every (months)", hint: "Like 12", whole: true },
+      USED_ON,
+    ],
+    fixed: [],
+  },
+  {
     id: "guidance_system",
     title: "Guidance systems",
     about: "The first question about a tractor's technology. Checklist checks can apply to some systems only.",
@@ -138,9 +150,9 @@ export const LISTS = [
   {
     id: "inspection_type",
     title: "Inspection types",
-    about: "Chosen when an inspection starts and printed on the report.",
+    about: "Chosen when an inspection starts and printed on the report. Weekly check is used by weekly checks only, so the app doesn't offer it for inspections.",
     settings: [],
-    fixed: ["preseason"],
+    fixed: ["preseason", "weekly"],
   },
   {
     id: "not_tested_reason",
@@ -195,6 +207,17 @@ export function shownSymbol(row) {
   if (row.details?.symbol) return row.details.symbol;
   if (row.list === "equipment_type") return row.value === "planter" ? "leaf" : "steeringwheel";
   return "shippingbox";
+}
+
+/**
+ * A number setting as typed: a number, nothing (undefined: the setting is removed), or the text
+ * itself when it isn't a number, so `problems` can say so.
+ */
+export function numberSetting(text) {
+  const cleaned = String(text ?? "").replace(/,/g, "").trim();
+  if (!cleaned) return undefined;
+  const value = Number(cleaned);
+  return Number.isFinite(value) ? value : String(text).trim();
 }
 
 /** Whether a list's options say which equipment types use them. */
@@ -290,6 +313,16 @@ export function problems(rows) {
     const heading = `${row.details?.provider ?? ""}${row.details?.group ?? ""}`.trim();
     if (hasUsedOn(row.list) && row.active && usedOn(row).length === 0) {
       found.push(`“${row.label}” in ${where} isn't used on any equipment type.`);
+    }
+    if (row.list === "maintenance_task") {
+      const every = row.details?.every;
+      const months = row.details?.months;
+      if (every !== undefined && every !== null && !(typeof every === "number" && every > 0 && every <= 10_000_000)) {
+        found.push(`“${row.label}” in ${where}: Every must be a number more than 0.`);
+      }
+      if (months !== undefined && months !== null && !(Number.isInteger(months) && months >= 1 && months <= 120)) {
+        found.push(`“${row.label}” in ${where}: months must be a whole number from 1 to 120.`);
+      }
     }
     if (row.list === "correction_service" && row.active && !heading) {
       found.push(`“${row.label}” in ${where} needs a provider or a heading.`);

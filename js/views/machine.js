@@ -10,10 +10,15 @@
 // On aftermarket guidance (2026-11-20) each correction subscription belongs to one of the machine's
 // GNSS receivers, and a receiver can move to another of the customer's machines, taking its
 // subscriptions; on factory guidance subscriptions stay with the machine (equipment-model.js).
+//
+// Maintenance and weekly checks (2026-12-05): a ring per maintenance item (maintenance-model.js, the
+// same rules as the app), Log Maintenance and Add Item for whoever can change the machine, the
+// maintenance log, and the machine's recent weekly checks (done in the app).
 
 import * as api from "../api.js";
 import { escape, attr, notice } from "../ui.js";
 import * as model from "../equipment-model.js";
+import * as mm from "../maintenance-model.js";
 
 const BLANK_COMPONENT = { kind: "display", model_name: "", serial_number: "", firmware_version: "", correction_level: null, verification: "unknown", notes: "" };
 const BLANK_SUBSCRIPTION = {
@@ -42,6 +47,14 @@ export function mountMachine(root, ctx) {
     /** Update Readings: open, and what's typed for each meter ({ text, cantRead, reason, confirmedLower }). */
     metersOpen: false,
     meters: {},
+    /** The maintenance item being added or edited (form text), or null. */
+    maintItem: null,
+    /** The maintenance entry being logged or edited (form text), or null. */
+    maintRecord: null,
+    /** Log entries shown before Show All. */
+    logShown: 5,
+    /** Finished weekly checks, newest first (null until read; read separately so a failure doesn't stop the page). */
+    weekly: null,
     busy: false,
     loadError: null,
   };
@@ -60,7 +73,8 @@ export function mountMachine(root, ctx) {
   const receivers = () => (state.machine?.technology_components ?? []).filter(model.isReceiver);
   const isDirty = () => JSON.stringify(state.draft) !== state.saved
     || Object.keys(state.components).length > 0 || Object.keys(state.subscriptions).length > 0
-    || (state.metersOpen && Object.keys(state.meters).length > 0);
+    || (state.metersOpen && Object.keys(state.meters).length > 0)
+    || Boolean(state.maintItem?.changed || state.maintRecord?.changed);
   const storeName = (id) => stores.find((s) => s.id === id)?.name ?? "Unknown store";
 
   function draftFrom(machine) {
@@ -74,6 +88,14 @@ export function mountMachine(root, ctx) {
     };
   }
 
+  async function loadWeekly() {
+    try {
+      state.weekly = state.machine?.id ? await api.loadWeeklyChecks(state.machine.id) : [];
+    } catch {
+      state.weekly = [];
+    }
+  }
+
   async function loadFarm() {
     state.farmMachines = state.machine?.customer_id ? await api.loadCustomerMachines(state.machine.customer_id) : [];
   }
@@ -84,7 +106,7 @@ export function mountMachine(root, ctx) {
       state.machine = await api.loadMachine(id);
       state.draft = draftFrom(state.machine);
       state.saved = JSON.stringify(state.draft);
-      await loadFarm();
+      await Promise.all([loadFarm(), loadWeekly()]);
       state.loadError = null;
     } catch (error) {
       state.loadError = api.describe(error);
@@ -120,7 +142,7 @@ export function mountMachine(root, ctx) {
         <div>
           <h1>${escape(machine ? model.machineName(machine) : "New machine")}</h1>
           <p class="meta">${escape([isCustomer ? "" : customer?.name, isCustomer ? "" : storeName(state.draft.location_id), machine?.serial_number, machine?.archived_at ? "Archived" : ""].filter(Boolean).join(" · "))}</p>
-          ${machine ? `<p class="meta">${machine.finalized} finalized ${machine.finalized === 1 ? "inspection" : "inspections"}. Inspections are done in the app.</p>` : ""}
+          ${machine ? `<p class="meta">${model.historyWords(machine, "finalized") || "No finalized inspections"}. Inspections are done in the app.</p>` : ""}
         </div>
       </div>
       ${editable() ? "" : `<p class="callout">${isCustomer ? "This machine isn't on your farm, so you can look but not change it." : "This machine is at another store, so you can look but not change it."}</p>`}
@@ -131,7 +153,7 @@ export function mountMachine(root, ctx) {
           ${editable() ? `<button class="secondary" data-action="mark-checked"${attr("disabled", state.busy)}>Mark Checked</button>` : ""}
         </div>` : ""}
       ${detailsCard()}
-      ${machine ? metersCard() + featuresCard() + componentsCard() + (hasGuidance() || machine.correction_subscriptions?.length ? subscriptionsCard() : "") + manageCard() : ""}`;
+      ${machine ? metersCard() + maintenanceCard() + weeklyCard() + featuresCard() + componentsCard() + (hasGuidance() || machine.correction_subscriptions?.length ? subscriptionsCard() : "") + manageCard() : ""}`;
   }
 
   const disabled = () => attr("disabled", !editable() || state.busy);
@@ -291,6 +313,343 @@ export function mountMachine(root, ctx) {
       await reload();
       return "Saved the readings. Phones pick them up at their next sync.";
     });
+  }
+
+  // ---------------------------------------------------------------- maintenance
+
+  const today = () => mm.localDay();
+  const longDay = (text) => (text ? new Date(`${String(text).slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, { dateStyle: "medium" }) : "");
+  const machineMeters = () => model.metersFor(rows, state.machine.equipment_type ?? "tractor");
+  const items = () => mm.sortedItems(state.machine.maintenance_items ?? []);
+  const records = () => state.machine.maintenance_records ?? [];
+  const unitOf = (meter) => (meter ? model.meterUnit(rows, meter) : "hours");
+  const meterLabel = (meter) => machineMeters().find((m) => m.value === meter)?.label ?? model.labelFor(rows, "service_meter", meter);
+
+  /** A ring that fills with the share of the interval used; its words sit beside it, so color is never the only signal. */
+  function ring(result) {
+    const fill = Math.round(result.fill * 1000) / 10;
+    return `
+      <svg class="ring ring-${escape(result.state)}" viewBox="0 0 44 44" aria-hidden="true" focusable="false">
+        <circle class="ring-track" cx="22" cy="22" r="18"/>
+        ${result.fill > 0 ? `<circle class="ring-fill" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="${fill} 100" transform="rotate(-90 22 22)"/>` : ""}
+        <text class="ring-text" x="22" y="22" text-anchor="middle" dominant-baseline="central">${escape(mm.ringLabel(result))}</text>
+      </svg>`;
+  }
+
+  function maintenanceCard() {
+    const list = items();
+    const log = [...records()].sort((a, b) => mm.compareRecords(b, a));
+    const canChange = editable() && !state.machine.archived_at;
+    if (!list.length && !log.length && !canChange) return "";
+    const now = today();
+    return `
+      <div class="card">
+        <h2>Maintenance</h2>
+        <p class="hint">Each ring fills as the machine uses up the interval since the item was last done: by its meter, by months, or whichever comes first.</p>
+        ${list.length ? `<ul class="maint-list">${list.map((item) => maintenanceRow(item, now, canChange)).join("")}</ul>` : '<p class="hint">No maintenance items yet.</p>'}
+        ${state.maintItem ? itemForm() : ""}
+        ${state.maintRecord ? recordForm() : ""}
+        ${canChange && !state.maintItem && !state.maintRecord ? `
+          <div class="actions">
+            <button class="primary" data-action="log-maintenance"${attr("disabled", state.busy)}>Log Maintenance</button>
+            <button class="secondary" data-action="add-maint-item"${attr("disabled", state.busy)}>Add Item</button>
+          </div>` : ""}
+        ${log.length ? `
+          <h3>Maintenance log</h3>
+          <ul class="maint-log">${log.slice(0, state.logShown).map((record) => logRow(record, list, canChange)).join("")}</ul>
+          ${log.length > state.logShown ? `<button class="link" data-action="show-log">Show all ${log.length}</button>` : ""}` : ""}
+      </div>`;
+  }
+
+  function maintenanceRow(item, now, canChange) {
+    const result = mm.itemStatus(item, state.machine, records(), now);
+    const unit = unitOf(item.meter);
+    const last = mm.lastDone(item, records());
+    const lastWords = last.record
+      ? `Last done ${longDay(last.on)}${last.value !== null ? ` at ${model.formatMeterNumber(last.value)} ${model.UNIT_WORDS[unit]}` : ""}`
+      : `Tracking from ${longDay(last.on)}${last.value !== null ? ` at ${model.formatMeterNumber(last.value)} ${model.UNIT_WORDS[unit]}` : ""}`;
+    const key = escape(item.id);
+    return `
+      <li class="maint-item">
+        ${ring(result)}
+        <div class="maint-body">
+          <strong>${escape(item.name)}</strong>
+          <span class="maint-state state-${escape(result.state)}">${escape(mm.stateLine(result, unit, Boolean(item.meter)))}</span>
+          <span class="hint">${escape(mm.interval(item.meter ? item.every_units : null, item.every_months, unit))}${item.meter ? ` · ${escape(meterLabel(item.meter))}` : ""}</span>
+          <span class="hint">${escape(lastWords)}${result.dueOn ? ` · due by ${escape(longDay(result.dueOn))}` : ""}</span>
+        </div>
+        ${canChange && !state.maintItem && !state.maintRecord ? `
+          <span class="maint-tools">
+            <button class="link" data-action="log-item" data-id="${key}">Log It Done</button>
+            <button class="link" data-action="edit-maint-item" data-id="${key}">Edit</button>
+          </span>` : ""}
+      </li>`;
+  }
+
+  function logRow(record, list, canChange) {
+    const names = (record.item_ids ?? []).map((id) => list.find((item) => item.id.toLowerCase() === String(id).toLowerCase())?.name ?? "A removed item");
+    const readings = Object.entries(record.meters ?? {})
+      .filter(([, reading]) => typeof reading?.value === "number")
+      .map(([meter, reading]) => `${meterLabel(meter)} ${model.formatMeterNumber(reading.value)}`);
+    const who = [record.by_dealer ? "Logged by the dealer" : "Logged by the farm", String(record.done_by ?? "").trim()].filter(Boolean).join(" · ");
+    return `
+      <li>
+        <div class="maint-log-head">
+          <strong>${escape(longDay(record.done_on))}</strong>
+          ${canChange && !state.maintItem && !state.maintRecord ? `<button class="link" data-action="edit-maint-record" data-id="${escape(record.id)}">Edit</button>` : ""}
+        </div>
+        ${names.length ? `<div>${escape(names.join(", "))}</div>` : ""}
+        ${String(record.work ?? "").trim() ? `<div class="maint-work">${escape(record.work)}</div>` : ""}
+        <div class="hint">${escape([who, readings.join(", ")].filter(Boolean).join(" · "))}</div>
+      </li>`;
+  }
+
+  function itemForm() {
+    const form = state.maintItem;
+    const tasks = model.choices(rows, "maintenance_task", { equipmentType: state.machine.equipment_type ?? "tractor" });
+    const meters = machineMeters();
+    const unit = model.UNIT_WORDS[unitOf(form.meter)];
+    const problem = form.changed ? mm.itemProblem(form) : null;
+    return `
+      <div class="maint-form" data-maint-form>
+        <h3>${form.id ? "Edit Item" : "Add Item"}</h3>
+        <div class="grid2">
+          ${!form.id && tasks.length ? `
+            <label>From the list
+              <select data-mi="task">
+                <option value=""${attr("selected", !form.task)}>My own</option>
+                ${tasks.map((task) => `<option value="${escape(task.value)}"${attr("selected", task.value === form.task)}>${escape(task.label)}</option>`).join("")}
+              </select>
+            </label>` : ""}
+          <label>Name <input data-mi="name" maxlength="${mm.LIMITS.name}" value="${escape(form.name)}" placeholder="Like Engine oil and filter"></label>
+          ${meters.length ? `
+            <label>Follows
+              <select data-mi="meter">
+                ${meters.map((meter) => `<option value="${escape(meter.value)}"${attr("selected", meter.value === form.meter)}>${escape(meter.label)}</option>`).join("")}
+                <option value=""${attr("selected", !form.meter)}>Months only</option>
+              </select>
+            </label>` : ""}
+          ${form.meter ? `<label>Every (${escape(unit)}) <input data-mi="every_units" inputmode="decimal" value="${escape(form.every_units)}" placeholder="250"></label>` : ""}
+          <label>${form.meter ? "Or every (months)" : "Every (months)"} <input data-mi="every_months" inputmode="numeric" value="${escape(form.every_months)}" placeholder="12"></label>
+          <label>Last done <input type="date" data-mi="start_on" max="${today()}" value="${escape(form.start_on)}"></label>
+          ${form.meter ? `<label>Reading then (${escape(unit)}) <input data-mi="start_value" inputmode="decimal" value="${escape(form.start_value)}" placeholder="Optional"></label>` : ""}
+        </div>
+        <p class="hint">Use the interval in the operator's manual.${form.meter ? " With both, it's due at whichever comes first." : ""} ${form.logged ? "It was logged since, so its ring counts from the last time it was logged." : "Last done: when it was last done, if you know; otherwise leave today and the latest reading."}</p>
+        <p class="form-error" data-maint-problem>${escape(problem ?? "")}</p>
+        <div class="actions">
+          <button class="primary" data-action="save-maint-item"${attr("disabled", state.busy)}>Save Item</button>
+          <button class="secondary" data-action="cancel-maint">Cancel</button>
+          ${form.id ? `<button class="danger" data-action="remove-maint-item">Remove Item</button>` : ""}
+        </div>
+      </div>`;
+  }
+
+  function recordForm() {
+    const form = state.maintRecord;
+    const list = items();
+    const meters = machineMeters();
+    const problem = form.changed ? mm.recordProblem(form, meters) : null;
+    return `
+      <div class="maint-form" data-maint-form>
+        <h3>${form.id ? "Maintenance Entry" : "Log Maintenance"}</h3>
+        <div class="grid2">
+          <label>Done on <input type="date" data-mr="done_on" max="${today()}" value="${escape(form.done_on)}"></label>
+          <label>Done by <input data-mr="done_by" maxlength="${mm.LIMITS.doneBy}" value="${escape(form.done_by)}"></label>
+          ${meters.map((meter) => `
+            <label>${escape(meter.label)} that day (${escape(model.UNIT_WORDS[unitOf(meter.value)])})
+              <input data-mr-reading="${escape(meter.value)}" inputmode="decimal" value="${escape(form.readings[meter.value] ?? "")}">
+            </label>`).join("")}
+        </div>
+        ${meters.length ? '<p class="hint">Filled in with the latest readings. Change them to what the meters showed when the work was done.</p>' : ""}
+        <div class="choices">
+          <span class="choices-title">Done</span>
+          ${list.length ? list.map((item) => `
+            <label class="check"><input type="checkbox" data-mr-item="${escape(item.id)}"${attr("checked", form.item_ids.includes(item.id.toLowerCase()))}> ${escape(item.name)}</label>`).join("")
+            : '<p class="hint">This machine has no maintenance items yet. Describe the work below, or add items first.</p>'}
+        </div>
+        ${list.length ? '<p class="hint">Ticked items start their ring over from this day.</p>' : ""}
+        <label>What was done <textarea data-mr="work" rows="3" maxlength="${mm.LIMITS.work}" placeholder="Details, parts, or anything else done">${escape(form.work)}</textarea></label>
+        <p class="form-error" data-maint-problem>${escape(problem ?? "")}</p>
+        <div class="actions">
+          <button class="primary" data-action="save-maint-record"${attr("disabled", state.busy)}>Save</button>
+          <button class="secondary" data-action="cancel-maint">Cancel</button>
+          ${form.id ? `<button class="danger" data-action="remove-maint-record">Delete Entry</button>` : ""}
+        </div>
+      </div>`;
+  }
+
+  const numberText = (value) => (typeof value === "number" ? String(value) : value === null || value === undefined || value === "" ? "" : String(Number(value)));
+
+  function openItem(id) {
+    const item = items().find((i) => i.id === id);
+    const latest = (meter) => numberText(state.machine.meters?.[meter]?.value);
+    if (item) {
+      state.maintItem = {
+        id: item.id, task: item.task, name: item.name,
+        meter: item.meter && machineMeters().some((m) => m.value === item.meter) ? item.meter : item.meter ? machineMeters()[0]?.value ?? null : null,
+        every_units: numberText(item.every_units), every_months: numberText(item.every_months),
+        start_on: item.start_on, start_value: numberText(item.start_value),
+        sort_order: item.sort_order, logged: Boolean(mm.lastDone(item, records()).record), changed: false,
+      };
+    } else {
+      const meter = machineMeters()[0]?.value ?? null;
+      state.maintItem = {
+        id: null, task: null, name: "", meter, every_units: "", every_months: "", start_on: today(), start_value: meter ? latest(meter) : "",
+        sort_order: items().length ? Math.max(...items().map((i) => i.sort_order ?? 0)) + 1 : 0, logged: false, changed: false,
+      };
+    }
+    render();
+    root.querySelector("[data-maint-form] input, [data-maint-form] select")?.focus();
+  }
+
+  function openRecord(id, ticked = []) {
+    const record = records().find((r) => r.id === id);
+    const readings = {};
+    const source = record ? record.meters ?? {} : state.machine.meters ?? {};
+    for (const meter of machineMeters()) readings[meter.value] = numberText(source[meter.value]?.value);
+    state.maintRecord = record
+      ? { id: record.id, done_on: record.done_on, done_by: record.done_by ?? "", work: record.work ?? "", item_ids: (record.item_ids ?? []).map((i) => String(i).toLowerCase()), readings, changed: false }
+      : { id: null, done_on: today(), done_by: profile.full_name ?? "", work: "", item_ids: ticked.map((i) => i.toLowerCase()), readings, changed: false };
+    render();
+    root.querySelector("[data-maint-form] input")?.focus();
+  }
+
+  /** Fills in what the dealer's list says for the item: its name, meter, and any default intervals. */
+  function chooseTask(value) {
+    const form = state.maintItem;
+    form.task = value || null;
+    const task = rows.find((row) => row.list === "maintenance_task" && row.value === value);
+    if (!task) return;
+    form.name = task.label;
+    form.meter = mm.meterFor(task, machineMeters().map((m) => m.value));
+    form.every_units = mm.settingText(task.details?.every);
+    form.every_months = mm.settingText(task.details?.months);
+    form.start_value = form.meter ? numberText(state.machine.meters?.[form.meter]?.value) : "";
+  }
+
+  function saveMaintItem() {
+    const form = state.maintItem;
+    form.changed = true;
+    const problem = mm.itemProblem(form);
+    if (problem) return render();
+    return run(async () => {
+      await api.saveMaintenanceItem(state.machine.id, { id: form.id, ...mm.itemValues(form), sort_order: form.sort_order });
+      state.maintItem = null;
+      await reload();
+      return `Saved ${form.name.trim()}. Phones pick it up at their next sync.`;
+    });
+  }
+
+  function saveMaintRecord() {
+    const form = state.maintRecord;
+    form.changed = true;
+    if (mm.recordProblem(form, machineMeters())) return render();
+    // In the machine's item order, so the same ticks always save the same way.
+    const order = items().map((item) => item.id.toLowerCase());
+    const itemIds = [...order.filter((id) => form.item_ids.includes(id)), ...form.item_ids.filter((id) => !order.includes(id))];
+    const meters = mm.recordMeters(form.readings);
+    const latest = mm.latestAfter(state.machine.meters, meters, form.done_on);
+    return run(async () => {
+      await api.saveMaintenanceRecord(state.machine.id, {
+        id: form.id, done_on: form.done_on, meters, item_ids: itemIds, work: form.work.trim(), done_by: form.done_by.trim(),
+      });
+      let note = "";
+      if (latest) {
+        try {
+          await api.saveMeters(state.machine, latest);
+        } catch {
+          note = " The readings weren't made the machine's latest; update them under Service meters.";
+        }
+      }
+      state.maintRecord = null;
+      await reload();
+      return `Saved.${note} Phones pick it up at their next sync.`;
+    });
+  }
+
+  function removeMaintItem() {
+    const form = state.maintItem;
+    if (!confirm(`Remove ${form.name.trim() || "this item"}? Its ring goes. What was logged stays in the maintenance log.`)) return;
+    return run(async () => {
+      await api.deleteMaintenanceItem(form.id);
+      state.maintItem = null;
+      await reload();
+      return "Item removed.";
+    });
+  }
+
+  function removeMaintRecord() {
+    if (!confirm("Delete this entry? The items it lists go back to the entry before it. This can't be undone.")) return;
+    return run(async () => {
+      await api.deleteMaintenanceRecord(state.maintRecord.id);
+      state.maintRecord = null;
+      await reload();
+      return "Entry deleted.";
+    });
+  }
+
+  /** Typing in the maintenance forms: shows the problem without redrawing (so typing isn't interrupted). */
+  function onMaintenanceInput(element) {
+    if (element.dataset.mi !== undefined && state.maintItem) {
+      const field = element.dataset.mi;
+      state.maintItem.changed = true;
+      if (field === "task") {
+        chooseTask(element.value);
+        return render();
+      }
+      state.maintItem[field] = element.value || (field === "meter" ? null : "");
+      if (field === "meter") {
+        if (state.maintItem.meter) state.maintItem.start_value = numberText(state.machine.meters?.[state.maintItem.meter]?.value);
+        return render();
+      }
+      const line = root.querySelector("[data-maint-problem]");
+      if (line) line.textContent = mm.itemProblem(state.maintItem) ?? "";
+      return true;
+    }
+    if (state.maintRecord && (element.dataset.mr !== undefined || element.dataset.mrReading !== undefined || element.dataset.mrItem !== undefined)) {
+      const form = state.maintRecord;
+      form.changed = true;
+      if (element.dataset.mr !== undefined) form[element.dataset.mr] = element.value;
+      if (element.dataset.mrReading !== undefined) form.readings[element.dataset.mrReading] = element.value;
+      if (element.dataset.mrItem !== undefined) {
+        const id = element.dataset.mrItem.toLowerCase();
+        form.item_ids = element.checked ? [...new Set([...form.item_ids, id])] : form.item_ids.filter((i) => i !== id);
+      }
+      const line = root.querySelector("[data-maint-problem]");
+      if (line) line.textContent = mm.recordProblem(form, machineMeters()) ?? "";
+      return true;
+    }
+    return false;
+  }
+
+  // ---------------------------------------------------------------- weekly checks
+
+  function weeklyCard() {
+    const checks = state.weekly ?? [];
+    const last = checks[0]?.finalized_at;
+    const day = (stamp) => new Date(stamp).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+    return `
+      <div class="card">
+        <h2>Weekly checks</h2>
+        <p><strong>Last weekly check:</strong> ${last ? escape(day(last)) : "None yet"}</p>
+        <p class="hint">A few minutes each week in the app: read the meters, walk around for leaks and damage, and check the fluids.</p>
+        ${checks.length ? `
+          <ul class="weekly-list">
+            ${checks.map((check) => {
+              const found = [...(check.problems ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
+              const who = [check.done_by_customer ? "By the farm" : "By the dealer", String(check.technician_name ?? "").trim()].filter(Boolean).join(" · ");
+              return `
+                <li>
+                  <div class="maint-log-head">
+                    <strong>${escape(day(check.finalized_at))}</strong>
+                    <span class="weekly-result ${found.length ? "state-overdue" : "state-ok"}">${found.length ? escape(mm.problems(found.length)) : "No problems"}</span>
+                  </div>
+                  <div class="hint">${escape(who)}</div>
+                  ${found.length ? `<ul class="weekly-problems">${found.map((p) => `<li><strong>${escape(p.title)}</strong>${String(p.notes ?? "").trim() ? `: ${escape(p.notes)}` : ""}</li>`).join("")}</ul>` : ""}
+                </li>`;
+            }).join("")}
+          </ul>` : ""}
+      </div>`;
   }
 
   function featuresCard() {
@@ -502,6 +861,7 @@ export function mountMachine(root, ctx) {
 
   function onInput(event) {
     const element = event.target;
+    if (onMaintenanceInput(element)) return;
     if (element.dataset.meter) {
       const meter = element.dataset.meter;
       const part = element.dataset.meterPart;
@@ -628,6 +988,23 @@ export function mountMachine(root, ctx) {
         state.meters = {};
         return render();
       case "save-meters": return saveMeters();
+      case "add-maint-item": return openItem(null);
+      case "edit-maint-item": return openItem(id);
+      case "log-maintenance": return openRecord(null);
+      case "log-item": return openRecord(null, [id]);
+      case "edit-maint-record": return openRecord(id);
+      case "cancel-maint":
+        if ((state.maintItem?.changed || state.maintRecord?.changed) && !confirm("Leave without saving?")) return;
+        state.maintItem = null;
+        state.maintRecord = null;
+        return render();
+      case "save-maint-item": return saveMaintItem();
+      case "save-maint-record": return saveMaintRecord();
+      case "remove-maint-item": return removeMaintItem();
+      case "remove-maint-record": return removeMaintRecord();
+      case "show-log":
+        state.logShown = Infinity;
+        return render();
     }
   }
 

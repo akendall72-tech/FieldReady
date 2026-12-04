@@ -47,6 +47,20 @@ export function storesFor(viewer, stores, current = null) {
 /** A machine with a finalized inspection is permanent history: archive it instead. */
 export const canDeleteMachine = (machine) => (machine.finalized ?? 0) === 0;
 
+/**
+ * A machine's finished inspections in words, weekly checks counted apart ("3 finished inspections ·
+ * 2 weekly checks"); "" when there are none. `finalized` counts both (it decides deleting), `weekly`
+ * the weekly checks among them.
+ */
+export function historyWords(machine, word = "finished") {
+  const weekly = Math.max(machine.weekly ?? 0, 0);
+  const inspections = Math.max((machine.finalized ?? 0) - weekly, 0);
+  return [
+    inspections ? `${inspections} ${word} ${inspections === 1 ? "inspection" : "inspections"}` : "",
+    weekly ? `${weekly} weekly ${weekly === 1 ? "check" : "checks"}` : "",
+  ].filter(Boolean).join(" · ");
+}
+
 /** Deleting a customer deletes their machines, so none may have finalized inspections. */
 export const canDeleteCustomer = (customer, machines) =>
   machines.filter((m) => m.customer_id === customer.id).every(canDeleteMachine);
@@ -246,7 +260,7 @@ export const softwareAfterSystemChange = (rows, system, software) => (softwareFi
  * the machine's equipment type), plus the current value when it's hidden, so it still shows.
  */
 export function choices(rows, list, { equipmentType = null, current = null } = {}) {
-  const fits = (row) => row.active && (!equipmentType || !["feature", "component_kind", "machine_question", "service_meter"].includes(list) || usedOn(row).includes(equipmentType));
+  const fits = (row) => row.active && (!equipmentType || !["feature", "component_kind", "machine_question", "service_meter", "maintenance_task"].includes(list) || usedOn(row).includes(equipmentType));
   const shown = optionsIn(rows, list).filter(fits);
   if (current && !shown.some((row) => row.value === current)) {
     const kept = optionsIn(rows, list).find((row) => row.value === current);

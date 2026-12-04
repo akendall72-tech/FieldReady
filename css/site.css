@@ -600,3 +600,39 @@ button .ico { vertical-align: -2px; margin-right: 3px; }
 .meter-list dd { margin: 0; }
 .meter-form fieldset { border: 1px solid var(--hairline); border-radius: var(--radius); padding: 10px 12px; margin: 0 0 10px; }
 .meter-form legend { font-weight: 600; padding: 0 4px; }
+
+/* ---------- maintenance and weekly checks (machine page, dashboard) */
+.ring { width: 52px; height: 52px; flex: none; }
+.ring-track { fill: none; stroke: var(--hairline); stroke-width: 5; }
+.ring-fill { fill: none; stroke-width: 5; stroke-linecap: round; }
+.ring-ok .ring-fill { stroke: var(--pass-green); }
+.ring-dueSoon .ring-fill { stroke: var(--signal-orange); }
+.ring-overdue .ring-fill { stroke: var(--fault-red); }
+.ring-text { fill: var(--text); font-size: 11px; font-weight: 700; }
+.ring-overdue .ring-text { fill: var(--fault-red); font-size: 16px; }
+.maint-list, .maint-log, .weekly-list, .weekly-problems { list-style: none; margin: 8px 0 0; padding: 0; }
+.maint-item { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--hairline); }
+.maint-body { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
+.maint-body .hint { margin: 0; }
+.maint-tools { display: flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.maint-state { font-weight: 600; font-size: 0.9rem; }
+.state-ok { color: var(--pine); }
+.state-dueSoon { color: var(--rust); }
+.state-overdue { color: var(--fault-red); }
+.state-notStarted { color: var(--text-secondary); }
+.maint-form { border: 1px solid var(--hairline); border-radius: var(--radius); padding: 12px 14px; margin: 12px 0; background: var(--surface-tint); }
+.maint-form h3 { margin: 0 0 4px; }
+.maint-log > li, .weekly-list > li { padding: 10px 0; border-bottom: 1px solid var(--hairline); }
+.maint-log .hint, .weekly-list .hint { margin: 2px 0 0; }
+.maint-log-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.maint-work { white-space: pre-wrap; overflow-wrap: anywhere; }
+.weekly-result { font-weight: 700; font-size: 0.9rem; }
+.weekly-problems > li { margin-top: 4px; overflow-wrap: anywhere; }
+.due-ring { display: flex; align-items: center; gap: 10px; }
+.due-ring .ring { width: 40px; height: 40px; }
+@media (max-width: 640px) {
+  .maint-item { flex-wrap: wrap; }
+  .maint-tools { width: 100%; justify-content: flex-start; padding-left: 64px; }
+}
+.renewal.due-row { grid-template-columns: 40px minmax(0, 1fr) auto; }
+@media (max-width: 640px) { .renewal.due-row { grid-template-columns: 40px minmax(0, 1fr); } .renewal.due-row .renewal-date { grid-column: 2; text-align: left; } }

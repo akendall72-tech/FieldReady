@@ -611,23 +611,32 @@ const MACHINE_LIST_COLUMNS = "id, organization_id, customer_id, location_id, equ
 export async function loadMachines() {
   return (await loadAll(() => supabase
     .from("machines")
-    .select(`${MACHINE_LIST_COLUMNS}, finalized:inspections(count)`)
+    .select(`${MACHINE_LIST_COLUMNS}, finalized:inspections(count), weekly:inspections(count)`)
     .eq("finalized.status", "finalized")
+    .eq("weekly.status", "finalized")
+    .eq("weekly.kind", "weekly")
     .order("manufacturer", { ascending: true })
     .order("id", { ascending: true })))
-    .map((machine) => ({ ...machine, finalized: machine.finalized?.[0]?.count ?? 0 }));
+    .map(withCounts);
 }
 
-/** One machine with its components, features, and subscriptions. */
+/** One machine with its components, features, subscriptions, and maintenance. */
 export async function loadMachine(id) {
   const machine = unwrap(await supabase
     .from("machines")
-    .select("*, finalized:inspections(count), technology_components(*), installed_features(*), correction_subscriptions(*)")
+    .select("*, finalized:inspections(count), weekly:inspections(count), technology_components(*), installed_features(*), correction_subscriptions(*), maintenance_items(*), maintenance_records(*)")
     .eq("id", id)
     .eq("finalized.status", "finalized")
+    .eq("weekly.status", "finalized")
+    .eq("weekly.kind", "weekly")
     .maybeSingle());
   if (!machine) throw new Error("That machine isn't there any more, or your access doesn't include it.");
-  return { ...machine, finalized: machine.finalized?.[0]?.count ?? 0 };
+  return withCounts(machine);
+}
+
+/** A machine row's embedded counts as numbers: finalized inspections (weekly checks included) and weekly checks. */
+function withCounts(machine) {
+  return { ...machine, finalized: machine.finalized?.[0]?.count ?? 0, weekly: machine.weekly?.[0]?.count ?? 0 };
 }
 
 /** Plain words for a refused delete: finalized inspections are permanent records. */
@@ -742,6 +751,42 @@ export async function loadCustomerMachines(customerId) {
     .order("id", { ascending: true }));
 }
 export const deleteSubscription = (id) => deleteRecord("correction_subscriptions", id, "subscription");
+
+// ---------------------------------------------------------------- maintenance and weekly checks (2026-12-05)
+
+const MAINTENANCE_ITEM_COLUMNS = ["name", "task", "meter", "every_units", "every_months", "start_on", "start_value", "sort_order"];
+/** by_dealer is set by the database from who saved it. */
+const MAINTENANCE_RECORD_COLUMNS = ["done_on", "meters", "item_ids", "work", "done_by"];
+
+export const saveMaintenanceItem = (machineId, item) => saveChild("maintenance_items", MAINTENANCE_ITEM_COLUMNS, machineId, item);
+export const deleteMaintenanceItem = (id) => deleteRecord("maintenance_items", id, "maintenance item");
+export const saveMaintenanceRecord = (machineId, record) => saveChild("maintenance_records", MAINTENANCE_RECORD_COLUMNS, machineId, record);
+export const deleteMaintenanceRecord = (id) => deleteRecord("maintenance_records", id, "maintenance entry");
+
+/** A machine's finished weekly checks, newest first, with the checks that found a problem. */
+export async function loadWeeklyChecks(machineId, limit = 6) {
+  return unwrap(await supabase
+    .from("inspections")
+    .select("id, finalized_at, technician_name, done_by_customer, problems:inspection_items(title, notes, sort_order)")
+    .eq("machine_id", machineId)
+    .eq("kind", "weekly")
+    .eq("status", "finalized")
+    .in("problems.result", ["fail", "needsDiagnosis"])
+    .eq("problems.resolved", false)
+    .order("finalized_at", { ascending: false })
+    .order("id", { ascending: true })
+    .range(0, limit - 1));
+}
+
+/** Maintenance items due soon or overdue on the machines this person sees (maintenance_due), most overdue first. */
+export async function loadMaintenanceDue(stores, today) {
+  return loadAll(() => supabase.rpc("maintenance_due", { stores: stores ?? [], today }));
+}
+
+/** Finished weekly checks that found a problem in the last `days` days (weekly_problems), newest first. */
+export async function loadWeeklyProblems(stores, today, days = 14) {
+  return loadAll(() => supabase.rpc("weekly_problems", { stores: stores ?? [], days, today }));
+}
 
 /** Saves feature states as updates to existing rows and inserts for new kinds (see equipment-model featureChanges). */
 export async function saveFeatures(machineId, { updates, inserts }) {

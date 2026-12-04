@@ -38,6 +38,7 @@ export const KINDS = [
   { value: "guidance", label: "Guidance", about: "Display, receiver, steering, and correction checks. One form per guidance system: the app uses the form for the machine's system." },
   { value: "planter", label: "Precision Planting", about: "Precision Planting technology, for planters." },
   { value: "machine", label: "Machine", about: "The condition of the machine itself. One form per machine type." },
+  { value: "weekly", label: "Weekly", about: "The short weekly check farms and your staff do on each machine: the meters, a walk-around for leaks and damage, and fluid levels. It's finished without a signature or report, and you're notified only when one finds a problem. Customers can do weekly checks on their own machines even when customer inspections are turned off." },
   { value: "custom", label: "Custom", about: "Your organization's own checklists. Everyone on staff uses the published ones in the app, and inspections with them work like any other at the store. Customers never see the checklists, and see the finished inspections only when a checklist says so." },
 ];
 

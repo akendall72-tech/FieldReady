@@ -3,11 +3,14 @@
 // renewal date. Everything comes from the database's dashboard functions, which run as the signed-in
 // person: a customer sees their farm, an admin their store, an owner every store (or one they pick).
 // Numbers are counted on the server (dashboard_summary); lists are read a page at a time.
+// Maintenance due and weekly check problems (2026-12-05) come from maintenance_due and weekly_problems;
+// weekly checks aren't inspections, so they're left out of everything else here.
 
 import * as api from "../api.js";
 import { escape, notice } from "../ui.js";
 import * as model from "../dashboard-model.js";
-import { labelFor, receiverSummary } from "../equipment-model.js";
+import { labelFor, receiverSummary, meterUnit } from "../equipment-model.js";
+import * as mm from "../maintenance-model.js";
 
 const STAFF_PAGE = 6;
 const MORE = 10;
@@ -50,6 +53,11 @@ export function mountDashboard(root, { profile }) {
       staff: { rows: [], done: false, loading: false },
       customer: { rows: [], done: false, loading: false },
     },
+    // Maintenance due soon or overdue, and (staff) weekly checks that found a problem.
+    maintenance: [],
+    maintenanceShown: 6,
+    weeklyProblems: [],
+    weeklyShown: 6,
     // Customers: everything on their farm (a few machines and inspections).
     machines: [],
     inspections: [],
@@ -118,6 +126,12 @@ export function mountDashboard(root, { profile }) {
       const lists = { followUp: blankList(), staff: blankList(), customer: blankList() };
       const subs = { view: state.subs.view, rows: [], done: false, loading: false };
       const summary = await api.loadDashboardSummary(stores(), state.today);
+      // Lists that wait for the 2026-12-05 database change don't stop the rest of the page.
+      const optional = (promise) => promise.catch(() => []);
+      const [maintenance, weeklyProblems] = await Promise.all([
+        optional(api.loadMaintenanceDue(stores(), state.today)),
+        isCustomer ? [] : optional(api.loadWeeklyProblems(stores(), state.today, mm.PROBLEM_DAYS)),
+      ]);
       let machines = [];
       let inspections = [];
       if (isCustomer) {
@@ -133,7 +147,7 @@ export function mountDashboard(root, { profile }) {
         ]);
       }
       if (ticket !== state.ticket) return;
-      Object.assign(state, { summary, details, lists, subs, machines, inspections, loadError: null, loadedAt: Date.now() });
+      Object.assign(state, { summary, details, lists, subs, machines, inspections, maintenance, weeklyProblems, loadError: null, loadedAt: Date.now() });
       // A customer sees what their newest inspection found without opening it.
       if (isCustomer && !state.expanded.size && inspections[0]) state.expanded.add(`history-${inspections[0].id}`);
     } catch (error) {
@@ -334,6 +348,73 @@ export function mountDashboard(root, { profile }) {
       </section>`;
   }
 
+  /** Maintenance items due soon or overdue, most overdue first, with their rings. */
+  function maintenanceCard() {
+    const rows = state.maintenance;
+    if (isCustomer && !rows.length) return "";
+    const shown = rows.slice(0, state.maintenanceShown);
+    return `
+      <section class="card dash-card">
+        <div class="card-head">
+          <div><h2>Maintenance due</h2><p class="meta">${escape(isCustomer ? "Maintenance on your machines that's due soon or overdue." : "Items due soon or overdue on customers' machines, most overdue first.")}</p></div>
+        </div>
+        ${shown.length ? `<ul class="renewals">${shown.map(maintenanceRow).join("")}</ul>` : '<p class="empty">Nothing due. Items show here as they reach 90% of their interval.</p>'}
+        ${rows.length > shown.length ? `<button class="link more" data-action="more-maintenance">Show all ${rows.length}</button>` : ""}
+      </section>`;
+  }
+
+  function maintenanceRow(row) {
+    const result = mm.status({
+      everyUnits: row.meter ? row.every_units : null, everyMonths: row.every_months, lastOn: row.last_on,
+      lastValue: row.last_value, reading: row.reading, today: state.today,
+    });
+    const where = [!isCustomer ? row.customer_name : null, !isCustomer && isOwner && !state.store ? row.store_name : null].filter(Boolean).join(" · ");
+    return `
+      <li class="renewal due-row">
+        <span class="due-ring">
+          <svg class="ring ring-${escape(result.state)}" viewBox="0 0 44 44" aria-hidden="true" focusable="false">
+            <circle class="ring-track" cx="22" cy="22" r="18"/>
+            <circle class="ring-fill" cx="22" cy="22" r="18" pathLength="100" stroke-dasharray="${Math.round(result.fill * 1000) / 10} 100" transform="rotate(-90 22 22)"/>
+            <text class="ring-text" x="22" y="22" text-anchor="middle" dominant-baseline="central">${escape(mm.ringLabel(result))}</text>
+          </svg>
+        </span>
+        <span class="renewal-main">
+          <strong>${escape(row.name)}</strong>
+          <span class="meta">${escape([model.machineName(row), where].filter(Boolean).join(" · "))}</span>
+        </span>
+        <span class="renewal-date state-${escape(result.state)}">${escape(mm.stateLine(result, meterUnit(state.options, row.meter), Boolean(row.meter)))}</span>
+      </li>`;
+  }
+
+  /** Weekly checks that found a problem in the last two weeks, newest first. */
+  function weeklyCard() {
+    const rows = state.weeklyProblems;
+    const shown = rows.slice(0, state.weeklyShown);
+    return `
+      <section class="card dash-card">
+        <div class="card-head">
+          <div><h2>Weekly check problems</h2><p class="meta">Weekly checks in the last ${mm.PROBLEM_DAYS} days that found something, newest first.</p></div>
+        </div>
+        ${shown.length ? `<ul class="renewals">${shown.map((row) => {
+          const day = model.localDay(row.finalized_at);
+          const where = [row.customer_name, isOwner && !state.store ? row.store_name : null].filter(Boolean).join(" · ");
+          const who = [row.done_by_customer ? "By the farm" : "By the dealer", String(row.technician_name ?? "").trim()].filter(Boolean).join(" · ");
+          return `
+            <li class="renewal">
+              <span class="state tone-fail">${icon("alert")}<span>${escape(mm.problems(row.problems))}</span></span>
+              <span class="renewal-main">
+                <strong>${escape(model.machineName(row))}</strong>
+                <span class="meta">${escape(where)}</span>
+                <span class="meta">${escape((row.titles ?? []).join(", "))}</span>
+                <span class="meta">${escape(who)}</span>
+              </span>
+              <span class="renewal-date">${escape(model.agoWords(day, state.today))}</span>
+            </li>`;
+        }).join("")}</ul>` : '<p class="empty">No problems found on weekly checks in the last two weeks.</p>'}
+        ${rows.length > shown.length ? `<button class="link more" data-action="more-weekly">Show all ${rows.length}</button>` : ""}
+      </section>`;
+  }
+
   function subscriptionsCard() {
     const { total, parts } = model.subscriptionParts(state.summary);
     const renew = model.toRenew(state.summary);
@@ -419,6 +500,7 @@ export function mountDashboard(root, { profile }) {
           ${tilesBlock()}
           ${isCustomer ? `
             ${timelineCard()}
+            ${maintenanceCard()}
             ${historyCard()}
             ${subscriptionsCard()}`
           : `
@@ -426,6 +508,10 @@ export function mountDashboard(root, { profile }) {
             <div class="dash-columns">
               ${staffListCard("staff", "Recent inspections", "Finished by your technicians on customers' machines.", "No finished inspections yet.")}
               ${staffListCard("customer", "Customer inspections", "Done by customers themselves in the app.", "No customer inspections yet.")}
+            </div>
+            <div class="dash-columns">
+              ${maintenanceCard()}
+              ${weeklyCard()}
             </div>
             ${subscriptionsCard()}`}
         </div>`;
@@ -485,6 +571,8 @@ export function mountDashboard(root, { profile }) {
       case "history": state.historyShown = state.inspections.length; return render();
       case "more": return more(element.dataset.list);
       case "more-subs": return moreSubscriptions();
+      case "more-maintenance": state.maintenanceShown = state.maintenance.length; return render();
+      case "more-weekly": state.weeklyShown = state.weeklyProblems.length; return render();
       case "subs": return showSubscriptions(element.dataset.view);
       case "report": return downloadReport(element);
     }

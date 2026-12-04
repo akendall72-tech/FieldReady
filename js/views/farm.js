@@ -45,7 +45,7 @@ export function mountFarm(root, { profile }) {
         <button class="list-row" data-action="open" data-id="${escape(machine.id)}">
           <strong>${escape(model.machineName(machine))}</strong>
           <span class="meta">${escape(facts)}</span>
-          ${machine.finalized ? `<span class="meta">${machine.finalized} finished ${machine.finalized === 1 ? "inspection" : "inspections"}</span>` : ""}
+          ${model.historyWords(machine) ? `<span class="meta">${model.historyWords(machine)}</span>` : ""}
         </button>
       </li>`;
   }

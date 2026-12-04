@@ -21,8 +21,8 @@ import { usedOn, optionsIn } from "../options-model.js";
 import { canHaveGuidance, hasPlanterTechnology } from "../equipment-model.js";
 import { canEditSetup, canEditCustom } from "../people-model.js";
 
-/** The usual Precision Planting form, opened first. */
-const PREFERRED_PLANTER = "preseason-planter";
+/** The usual Precision Planting and Weekly check forms, opened first on their tabs. */
+const PREFERRED = { planter: "preseason-planter", weekly: "weekly-check" };
 /** How long after the last change a draft saves. */
 const SAVE_DELAY = 700;
 
@@ -154,9 +154,9 @@ export function mountChecklist(root, { profile }) {
 
   /** The checklist the current tab and dropdown choice open. */
   function chosenTemplate() {
-    if (state.kind === "planter") {
-      const ids = checklists("planter").filter((c) => !c.retired).map((c) => c.id);
-      return ids.includes(PREFERRED_PLANTER) ? PREFERRED_PLANTER : ids[0] ?? null;
+    if (PREFERRED[state.kind]) {
+      const ids = checklists(state.kind).filter((c) => !c.retired).map((c) => c.id);
+      return ids.includes(PREFERRED[state.kind]) ? PREFERRED[state.kind] : ids[0] ?? null;
     }
     return currentEntry()?.form?.id ?? null;
   }
@@ -214,7 +214,7 @@ export function mountChecklist(root, { profile }) {
     const open = state.templateId && state.content;
     let body;
     if (isCustom() && !open) body = listView();
-    else if (!open) body = state.kind === "planter" ? missingPlanter() : missingForm(currentEntry());
+    else if (!open) body = PREFERRED[state.kind] ? missingShared() : missingForm(currentEntry());
     else body = editor();
     root.innerHTML = `
       <div data-notice></div>
@@ -428,8 +428,8 @@ export function mountChecklist(root, { profile }) {
       </div>`;
   }
 
-  function missingPlanter() {
-    return `<div class="card"><h2>No Precision Planting form yet</h2>
+  function missingShared() {
+    return `<div class="card"><h2>No ${state.kind === "weekly" ? "Weekly check" : "Precision Planting"} form yet</h2>
       <p>Ask Prime Theory Labs to load your organization's default forms.</p></div>`;
   }
 

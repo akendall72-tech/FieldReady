@@ -7,7 +7,7 @@
 
 import {
   LISTS, SYMBOLS, optionsIn, canHide, newValue, newOption, moveOption, problems, baseline, changes, hasUsedOn, usedOn, usedWith, shownSymbol,
-  listInfo, MACHINE_LISTS,
+  listInfo, MACHINE_LISTS, numberSetting,
 } from "../js/options-model.js";
 
 let passed = 0;
@@ -164,6 +164,20 @@ if (seedPath) {
   check("Service meters is a Machine options list", MACHINE_LISTS.includes(meters));
   check("…with a Unit choice and Used on", meters.settings.map((s) => `${s.key}:${s.type}`).join() === "unit:choice,equipment:equipment"
     && meters.settings[0].choices.map((c) => c.value).join() === "hours,miles,kilometers,bales,cycles,acres");
+}
+
+// Maintenance items (2026-12-05): names with a meter, default intervals, and Used on
+{
+  const tasks = listInfo("maintenance_task");
+  check("Maintenance items is a Machine options list", MACHINE_LISTS.includes(tasks));
+  check("…with Follows, Every, months, and Used on", tasks.settings.map((s) => `${s.key}:${s.type}`).join() === "meter:meter,every:number,months:number,equipment:equipment");
+  check("a new item starts with no interval", JSON.stringify(newOption([], "maintenance_task", "Gearbox oil", { equipment: "tractor" }).details) === '{"equipment":["tractor"]}');
+  check("numbers as typed", numberSetting("1,250.5") === 1250.5 && numberSetting(" ") === undefined && numberSetting("lots") === "lots");
+  const row = (details) => ({ list: "maintenance_task", value: "x", label: "Engine oil", active: true, sort_order: 0, details: { equipment: ["tractor"], ...details } });
+  check("default intervals that can be saved", problems([row({ every: 250, months: 12 })]).length === 0 && problems([row({})]).length === 0);
+  check("…but not a word, nothing, or part of a month", problems([row({ every: "lots" })]).length === 1 && problems([row({ every: 0 })]).length === 1
+    && problems([row({ months: 1.5 })]).length === 1 && problems([row({ months: 121 })]).length === 1);
+  check("Weekly check stays an inspection type", listInfo("inspection_type").fixed.includes("weekly"));
 }
 
 print(`${passed} passed, ${failures.length} failed`);

@@ -38,6 +38,7 @@ export function mountOptions(root, { profile }) {
     .filter((row) => !state.equipment || !model.hasUsedOn(state.list) || model.usedOn(row).includes(state.equipment));
   const equipmentTypes = () => model.optionsIn(state.rows, "equipment_type");
   const guidanceSystems = () => model.optionsIn(state.rows, "guidance_system");
+  const serviceMeters = () => model.optionsIn(state.rows, "service_meter");
 
   // ---------------------------------------------------------------- loading
 
@@ -241,6 +242,20 @@ export function mountOptions(root, { profile }) {
               <label class="check"><input type="checkbox" ${data} data-value="${escape(system.value)}"${attr("checked", chosen.includes(system.value))}${disabled}> ${escape(system.label)}</label>`).join("")}
           </div>`;
       }
+      case "meter": {
+        // Missing means the machine's first meter (the app's rule).
+        const known = serviceMeters().some((meter) => meter.value === value);
+        return `
+          <label>${escape(setting.label)}
+            <select ${data}${disabled}>
+              <option value=""${attr("selected", !value)}>The machine's first meter</option>
+              ${value && !known ? `<option value="${escape(value)}" selected>${escape(value)}</option>` : ""}
+              ${serviceMeters().map((meter) => `<option value="${escape(meter.value)}"${attr("selected", meter.value === value)}>${escape(meter.label)}</option>`).join("")}
+            </select>
+          </label>`;
+      }
+      case "number":
+        return `<label>${escape(setting.label)} <input ${data} inputmode="${setting.whole ? "numeric" : "decimal"}" value="${escape(value ?? "")}"${setting.hint ? ` placeholder="${escape(setting.hint)}"` : ""}${disabled}></label>`;
       case "symbol": {
         // A row without its own icon shows the one the app uses for it.
         const shown = model.shownSymbol(row);
@@ -301,6 +316,12 @@ export function mountOptions(root, { profile }) {
           details[name] = guidanceSystems().map((system) => system.value).filter((value) => chosen.has(value));
         }
         else if (element.dataset.type === "tristate") details[name] = element.value === "" ? null : element.value === "yes";
+        else if (element.dataset.type === "number" || element.dataset.type === "meter") {
+          // Empty removes the setting (no default interval; the machine's first meter).
+          const value = element.dataset.type === "number" ? model.numberSetting(element.value) : element.value || undefined;
+          if (value === undefined) delete details[name];
+          else details[name] = value;
+        }
         else details[name] = element.value;
         row.details = details;
         break;

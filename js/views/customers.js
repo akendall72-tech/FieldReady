@@ -159,7 +159,7 @@ export function mountCustomers(root, { profile }) {
     const details = [
       machine.serial_number ? `Serial ${machine.serial_number}` : "",
       machine.model_year ?? "",
-      machine.finalized ? `${machine.finalized} finalized ${machine.finalized === 1 ? "inspection" : "inspections"}` : "",
+      model.historyWords(machine, "finalized"),
       model.canEdit(viewer, machine.location_id) ? "" : `At ${storeName(machine.location_id)}`,
     ].filter(Boolean);
     return `

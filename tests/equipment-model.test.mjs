@@ -4,7 +4,7 @@
 //   $JSC -m tests/equipment-model.test.mjs
 
 import {
-  canEdit, canManage, customerOwns, storesFor, canDeleteMachine, canDeleteCustomer, customerProblems, machineProblems, cleanMachine,
+  canEdit, canManage, customerOwns, storesFor, canDeleteMachine, canDeleteCustomer, historyWords, customerProblems, machineProblems, cleanMachine,
   isFactoryIntegrated, steeringFor, choices, hasCorrectionLevel, serviceGroups, featureChanges, featureStates, machineName,
   findCustomers, canHaveGuidance, hasPlanterTechnology, questionsFor, answerChoices, cleanAnswers,
   softwareFits, softwareFor, softwareAfterSystemChange,
@@ -51,6 +51,10 @@ const machines = [
 ];
 check("a machine without finalized inspections can be deleted", canDeleteMachine(machines[0]));
 check("one with them can't", !canDeleteMachine(machines[1]));
+check("history counts weekly checks apart", historyWords({ finalized: 5, weekly: 2 }) === "3 finished inspections · 2 weekly checks"
+  && historyWords({ finalized: 1 }, "finalized") === "1 finalized inspection" && historyWords({ finalized: 1, weekly: 1 }) === "1 weekly check"
+  && historyWords({ finalized: 0 }) === "");
+check("…and a machine with only weekly checks still can't be deleted", !canDeleteMachine({ finalized: 1, weekly: 1 }));
 check("a customer can be deleted only if none of their machines has finalized inspections", !canDeleteCustomer({ id: "a" }, machines) && canDeleteCustomer({ id: "b" }, machines));
 
 // Saving

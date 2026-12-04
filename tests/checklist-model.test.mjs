@@ -9,7 +9,7 @@
 import {
   problems, isNewer, nextVersion, liveVersion, slug, uniqueKey, newCheck, newSection, draftFrom, move, itemKeys,
   kindOf, typesOf, newChecklist, copyChecklist, guidanceForms, machineFormFor, formId, guidanceFormFrom, machineFormFrom,
-  FACTORY, OTHER_SYSTEM, isReviewed, today, markReviewed, clearReview, reviewedBody, changedSinceReview, reviewWords,
+  FACTORY, OTHER_SYSTEM, KINDS, isReviewed, today, markReviewed, clearReview, reviewedBody, changedSinceReview, reviewWords,
 } from "../js/checklist-model.js";
 
 let passed = 0;
@@ -137,6 +137,8 @@ const seedPath = args.find((path) => path.endsWith(".sql"));
 // Kinds and equipment types
 check("older checklists read as Guidance or Planter", kindOf({}) === "guidance" && kindOf({ equipment: "planter" }) === "planter"
   && kindOf({ kind: "machine", equipment: ["planter"] }) === "machine");
+check("weekly checks are a kind of their own (2026-12-05)", KINDS.map((kind) => kind.value).join() === "guidance,planter,machine,weekly,custom"
+  && kindOf({ kind: "weekly" }) === "weekly");
 check("one equipment type or several", typesOf({ equipment: "planter" }).join() === "planter" && typesOf({ equipment: ["baler", "rake"] }).join() === "baler,rake"
   && typesOf({}).length === 0);
 const fresh = newChecklist({ kind: "machine", title: "Combine preseason", equipment: ["combine"], taken: new Set(["machine-combinePreseason"]) });
