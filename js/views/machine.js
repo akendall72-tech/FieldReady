@@ -514,16 +514,16 @@ export function mountMachine(root, ctx) {
     root.querySelector("[data-maint-form] input")?.focus();
   }
 
-  /** Fills in what the dealer's list says for the item: its name, meter, and any default intervals. */
+  /** Fills in what the dealer set for the item: its name, meter, and this type's default interval, if any. */
   function chooseTask(value) {
     const form = state.maintItem;
     form.task = value || null;
-    const task = rows.find((row) => row.list === "maintenance_task" && row.value === value);
-    if (!task) return;
-    form.name = task.label;
-    form.meter = mm.meterFor(task, machineMeters().map((m) => m.value));
-    form.every_units = mm.settingText(task.details?.every);
-    form.every_months = mm.settingText(task.details?.months);
+    const start = mm.startFromList(rows, state.machine.equipment_type ?? "tractor", value, machineMeters().map((m) => m.value));
+    if (!start) return;
+    form.name = start.name;
+    form.meter = start.meter;
+    form.every_units = start.every;
+    form.every_months = start.months;
     form.start_value = form.meter ? numberText(state.machine.meters?.[form.meter]?.value) : "";
   }
 

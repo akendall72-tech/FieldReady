@@ -263,6 +263,21 @@ export function meterFor(task, machineMeters) {
 /** A number setting from the dealer's list as form text ("" when there's none). */
 export const settingText = (value) => (typeof value === "number" && Number.isFinite(value) ? String(value) : "");
 
+/**
+ * What adding an item from the dealer's list fills in on a machine of this type with these meters:
+ * the type's default for it (name, meter, and intervals; the Maintenance page) when there is one,
+ * else the item's name and meter with no interval, which comes from the operator's manual. null
+ * when the list has no such item.
+ */
+export function startFromList(rows, type, value, machineMeters) {
+  const task = rows.find((row) => row.list === "maintenance_task" && row.value === value);
+  const preset = rows.find((row) => row.list === "maintenance_default" && row.active && row.parent_value === type && row.value === value);
+  if (!preset) return task ? { name: task.label, meter: meterFor(task, machineMeters), every: "", months: "" } : null;
+  const own = preset.details?.meter;
+  const meter = own ? (machineMeters.includes(own) ? own : machineMeters[0] ?? null) : null;
+  return { name: preset.label, meter, every: meter ? settingText(preset.details?.every) : "", months: settingText(preset.details?.months) };
+}
+
 // ---------------------------------------------------------------- weekly checks
 
 /** "1 problem", "3 problems". */

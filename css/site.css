@@ -630,9 +630,18 @@ button .ico { vertical-align: -2px; margin-right: 3px; }
 .weekly-problems > li { margin-top: 4px; overflow-wrap: anywhere; }
 .due-ring { display: flex; align-items: center; gap: 10px; }
 .due-ring .ring { width: 40px; height: 40px; }
+/* Maintenance page: each type's default items */
+.type-picker { max-width: 320px; margin-bottom: 18px; }
+.maint-list.defaults .maint-item { align-items: flex-start; }
+.maint-list.defaults .maint-form { flex: 1; margin: 0; }
+.maint-form .applies { margin: 8px 0 0; }
+.maint-form .applies .hint { margin: 4px 0 0; }
+.plain-list { margin: 4px 0 0; padding-left: 20px; }
+.plain-list li { margin: 6px 0; }
 @media (max-width: 640px) {
   .maint-item { flex-wrap: wrap; }
   .maint-tools { width: 100%; justify-content: flex-start; padding-left: 64px; }
+  .maint-list.defaults .maint-tools { padding-left: 0; }
 }
 .renewal.due-row { grid-template-columns: 40px minmax(0, 1fr) auto; }
 @media (max-width: 640px) { .renewal.due-row { grid-template-columns: 40px minmax(0, 1fr); } .renewal.due-row .renewal-date { grid-column: 2; text-align: left; } }

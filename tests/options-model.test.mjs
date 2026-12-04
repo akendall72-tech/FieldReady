@@ -7,7 +7,7 @@
 
 import {
   LISTS, SYMBOLS, optionsIn, canHide, newValue, newOption, moveOption, problems, baseline, changes, hasUsedOn, usedOn, usedWith, shownSymbol,
-  listInfo, MACHINE_LISTS, numberSetting,
+  listInfo, MACHINE_LISTS, numberSetting, defaultProblem,
 } from "../js/options-model.js";
 
 let passed = 0;
@@ -166,17 +166,29 @@ if (seedPath) {
     && meters.settings[0].choices.map((c) => c.value).join() === "hours,miles,kilometers,bales,cycles,acres");
 }
 
-// Maintenance items (2026-12-05): names with a meter, default intervals, and Used on
+// Maintenance items (2026-12-05): names with a meter and Used on; the intervals each type starts with
+// are maintenance defaults, edited on the Maintenance page.
 {
   const tasks = listInfo("maintenance_task");
   check("Maintenance items is a Machine options list", MACHINE_LISTS.includes(tasks));
-  check("…with Follows, Every, months, and Used on", tasks.settings.map((s) => `${s.key}:${s.type}`).join() === "meter:meter,every:number,months:number,equipment:equipment");
+  check("…with Follows and Used on", tasks.settings.map((s) => `${s.key}:${s.type}`).join() === "meter:meter,equipment:equipment");
   check("a new item starts with no interval", JSON.stringify(newOption([], "maintenance_task", "Gearbox oil", { equipment: "tractor" }).details) === '{"equipment":["tractor"]}');
   check("numbers as typed", numberSetting("1,250.5") === 1250.5 && numberSetting(" ") === undefined && numberSetting("lots") === "lots");
-  const row = (details) => ({ list: "maintenance_task", value: "x", label: "Engine oil", active: true, sort_order: 0, details: { equipment: ["tractor"], ...details } });
-  check("default intervals that can be saved", problems([row({ every: 250, months: 12 })]).length === 0 && problems([row({})]).length === 0);
-  check("…but not a word, nothing, or part of a month", problems([row({ every: "lots" })]).length === 1 && problems([row({ every: 0 })]).length === 1
+  const defaults = listInfo("maintenance_default");
+  check("Maintenance defaults are on their own page, under a machine type", !MACHINE_LISTS.includes(defaults)
+    && defaults.page === "maintenance" && defaults.parentList === "equipment_type");
+  const row = (details) => ({ list: "maintenance_default", value: "engineOil", label: "Engine oil", parent_value: "tractor", active: true, sort_order: 0, details });
+  check("defaults that can be saved", problems([row({ meter: "engineHours", every: 250, months: 12 })]).length === 0
+    && problems([row({ months: 3, answers: { drive: ["twoTrack", "quadTrack"] } })]).length === 0
+    && problems([row({ meter: "engineHours", every: 250 })]).length === 0);
+  check("…but not without an interval, or hours without a meter", problems([row({})]).length === 1
+    && problems([row({ meter: "engineHours" })]).length === 1 && problems([row({ every: 250 })]).length === 1);
+  check("…nor a word, nothing, or part of a month", problems([row({ meter: "engineHours", every: "lots" })]).length === 1
+    && problems([row({ meter: "engineHours", every: 0 })]).length === 1
     && problems([row({ months: 1.5 })]).length === 1 && problems([row({ months: 121 })]).length === 1);
+  check("…nor unreadable answers", problems([row({ months: 3, answers: { drive: "twoTrack" } })]).length === 1
+    && problems([row({ months: 3, answers: ["twoTrack"] })]).length === 1 && problems([row({ months: 3, answers: { drive: [""] } })]).length === 1);
+  check("the same rules as the server's", defaultProblem({ months: 6 }) === null && defaultProblem({ meter: "bad meter", months: 6 }) !== null);
   check("Weekly check stays an inspection type", listInfo("inspection_type").fixed.includes("weekly"));
 }
 

@@ -1,6 +1,6 @@
 // The website shell: sign-in, who may use the site, the header, and pages. Owners and admins see
 // every page and open on the Dashboard; employees see Customers & machines for their store and their
-// own Custom checklists, plus Machine options and Subscriptions when an owner lets them edit forms
+// own Custom checklists, plus Machine options, Maintenance, and Subscriptions when an owner lets them edit forms
 // and options. Promotions is for owners, promotions managers, and customer lead managers. Customer logins open on their Dashboard, with My equipment and Account.
 // Platform admins (public.platform_admins) also see Organizations, where new dealers are set up.
 // Someone on a temporary password chooses their own first; someone with
@@ -13,6 +13,7 @@ import { escape } from "./ui.js";
 import { newPasswordProblem, canEditSetup, seesPromotions } from "./people-model.js";
 import { mountChecklist } from "./views/checklist.js";
 import { mountOptions } from "./views/options.js";
+import { mountMaintenance } from "./views/maintenance.js";
 import { mountPeople } from "./views/people.js";
 import { mountCustomers } from "./views/customers.js";
 import { mountOrganizations } from "./views/organizations.js";
@@ -36,6 +37,7 @@ const PAGES = [
   { id: "checklist", label: "Inspection forms", mount: mountChecklist, roles: STAFF },
   { id: "subscriptions", label: "Subscriptions", mount: mountSubscriptions, roles: MANAGERS, also: canEditSetup },
   { id: "options", label: "Machine options", mount: mountOptions, roles: MANAGERS, also: canEditSetup },
+  { id: "maintenance", label: "Maintenance", mount: mountMaintenance, roles: MANAGERS, also: canEditSetup },
   { id: "people", label: "People & stores", mount: mountPeople, roles: MANAGERS },
   { id: "customers", label: "Customers & machines", mount: mountCustomers, roles: STAFF },
   { id: "promotions", label: "Promotions", mount: mountPromotions, roles: ["owner"], also: seesPromotions },

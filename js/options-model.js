@@ -64,12 +64,24 @@ export const LISTS = [
   {
     id: "maintenance_task",
     title: "Maintenance items",
-    about: "Offered when a farm or your staff add maintenance to a machine, for the equipment types each is used on. Fill in a default interval if you like; each machine's is set from its operator's manual when the item is added, and can be changed there.",
+    about: "Offered when a farm or your staff add maintenance to a machine, for the equipment types each is used on. The items and intervals each type of machine starts with are set on the Maintenance page; each machine's can be changed from its operator's manual.",
+    settings: [{ key: "meter", type: "meter", label: "Follows" }, USED_ON],
+    fixed: [],
+  },
+  {
+    id: "maintenance_default",
+    title: "Maintenance defaults",
+    /** Edited on the Maintenance page, not Machine options. */
+    page: "maintenance",
+    about: "The maintenance items each type of machine starts with, and their intervals. Every machine of the type gets them, or only the ones whose answers an item is for.",
+    parentList: "equipment_type",
+    parentLabel: "Machine type",
+    empty: "No maintenance items for this type yet.",
     settings: [
       { key: "meter", type: "meter", label: "Follows" },
-      { key: "every", type: "number", label: "Every", hint: "In the meter's units, like 250" },
-      { key: "months", type: "number", label: "Or every (months)", hint: "Like 12", whole: true },
-      USED_ON,
+      { key: "every", type: "number", label: "Every" },
+      { key: "months", type: "number", label: "Or every (months)", whole: true },
+      { key: "answers", type: "answers", label: "Applies to" },
     ],
     fixed: [],
   },
@@ -220,6 +232,25 @@ export function numberSetting(text) {
   return Number.isFinite(value) ? value : String(text).trim();
 }
 
+/**
+ * What stops a maintenance default's settings from being saved (the server's
+ * private.check_maintenance_default), or null: an interval (every so many units of its meter,
+ * months, or both) and readable answers.
+ */
+export function defaultProblem(details = {}) {
+  const { meter, every, months, answers } = details ?? {};
+  const set = (value) => value !== undefined && value !== null;
+  if (set(meter) && !(typeof meter === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(meter))) return "its meter isn't one the app knows.";
+  if (set(every) && !(typeof every === "number" && every > 0 && every <= 10_000_000)) return "Every must be a number more than 0.";
+  if (set(months) && !(Number.isInteger(months) && months >= 1 && months <= 120)) return "months must be a whole number from 1 to 120.";
+  if (!set(months) && !(set(meter) && set(every))) return "it needs how often: units of its meter, months, or both.";
+  if (set(answers) && (typeof answers !== "object" || Array.isArray(answers)
+      || !Object.values(answers).every((list) => Array.isArray(list) && list.every((value) => typeof value === "string" && value)))) {
+    return "its Applies to setting is unreadable.";
+  }
+  return null;
+}
+
 /** Whether a list's options say which equipment types use them. */
 export const hasUsedOn = (list) => (listInfo(list)?.settings ?? []).some((setting) => setting.type === "equipment");
 
@@ -314,15 +345,9 @@ export function problems(rows) {
     if (hasUsedOn(row.list) && row.active && usedOn(row).length === 0) {
       found.push(`“${row.label}” in ${where} isn't used on any equipment type.`);
     }
-    if (row.list === "maintenance_task") {
-      const every = row.details?.every;
-      const months = row.details?.months;
-      if (every !== undefined && every !== null && !(typeof every === "number" && every > 0 && every <= 10_000_000)) {
-        found.push(`“${row.label}” in ${where}: Every must be a number more than 0.`);
-      }
-      if (months !== undefined && months !== null && !(Number.isInteger(months) && months >= 1 && months <= 120)) {
-        found.push(`“${row.label}” in ${where}: months must be a whole number from 1 to 120.`);
-      }
+    if (row.list === "maintenance_default") {
+      const problem = defaultProblem(row.details);
+      if (problem) found.push(`“${row.label}” in ${where}: ${problem}`);
     }
     if (row.list === "correction_service" && row.active && !heading) {
       found.push(`“${row.label}” in ${where} needs a provider or a heading.`);

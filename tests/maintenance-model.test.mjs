@@ -7,7 +7,7 @@
 
 import {
   localDay, daysBetween, addMonths, status, lastDone, historyOf, itemStatus, sortedItems, interval, span, summary, ringLabel,
-  itemProblem, itemValues, recordProblem, recordMeters, latestAfter, meterFor, settingText, problems, weeklyDue, STATE_WORDS, stateLine,
+  itemProblem, itemValues, recordProblem, recordMeters, latestAfter, meterFor, settingText, startFromList, problems, weeklyDue, STATE_WORDS, stateLine,
 } from "../js/maintenance-model.js";
 
 let passed = 0;
@@ -120,6 +120,23 @@ const task = { details: { meter: "engineHours" } };
 check("a dealer item follows its own meter", meterFor(task, ["engineHours", "separatorHours"]) === "engineHours");
 check("…or the machine's first (a truck's odometer)", meterFor(task, ["odometer"]) === "odometer" && meterFor(task, []) === null);
 check("default intervals as text", settingText(250) === "250" && settingText(undefined) === "" && settingText("x") === "");
+{
+  // Adding from the list (2026-12-05): the type's default for the item when the dealer set one.
+  const rows = [
+    { list: "maintenance_task", value: "engineOil", label: "Engine oil and filter", active: true, details: { meter: "engineHours", equipment: ["tractor", "truck"] } },
+    { list: "maintenance_default", parent_value: "tractor", value: "engineOil", label: "Engine oil", active: true, details: { meter: "engineHours", every: 500, months: 12 } },
+    { list: "maintenance_default", parent_value: "truck", value: "engineOil", label: "Engine oil", active: false, details: { meter: "odometer", every: 15000 } },
+  ];
+  const tractor = startFromList(rows, "tractor", "engineOil", ["engineHours"]);
+  check("from the list: the type's default name, meter, and interval", tractor.name === "Engine oil" && tractor.meter === "engineHours"
+    && tractor.every === "500" && tractor.months === "12");
+  const truck = startFromList(rows, "truck", "engineOil", ["odometer"]);
+  check("…and without one (or a removed one), the item's name and meter, no interval", truck.name === "Engine oil and filter"
+    && truck.meter === "odometer" && truck.every === "" && truck.months === "");
+  const noMeters = startFromList(rows, "tractor", "engineOil", []);
+  check("…a machine without meters gets the months only", noMeters.meter === null && noMeters.every === "" && noMeters.months === "12");
+  check("…and an item the list doesn't have fills nothing", startFromList(rows, "tractor", "nope", ["engineHours"]) === null);
+}
 
 // Weekly checks
 check("problems in words", problems(1) === "1 problem" && problems(3) === "3 problems");
