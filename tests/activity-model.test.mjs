@@ -20,7 +20,7 @@ check("People covers people, logins and two-step", groupFilter("people") === "ac
 check("Emails covers sent and failed", groupFilter("emails") === "action.like.email.*");
 const actions = ["person.changed", "person.access_off", "person.access_on", "person.removed", "login.created", "login.deleted", "two_step.reset",
   "email.sent", "email.failed", "store.added", "store.renamed", "store.closed", "store.reopened", "store.removed", "contact.added",
-  "contact.changed", "contact.removed", "organization.created", "organization.renamed", "organization.level_changed", "organization.changed", "form.published", "form.retired",
+  "contact.changed", "contact.removed", "organization.created", "organization.renamed", "organization.level_changed", "organization.deactivated", "organization.reactivated", "organization.changed", "form.published", "form.retired",
   "option.added", "option.changed", "option.removed", "customer.deleted", "machine.deleted", "inspection.deleted",
   "promotion.published", "promotion.stopped", "lead.new", "lead.contacted", "lead.sold", "lead.notInterested", "receiver.moved"];
 const groupsOf = (action) => ACTIVITY_GROUPS.filter((g) => g.prefixes.some((p) => action.startsWith(p))).map((g) => g.id);
@@ -46,6 +46,10 @@ check("a password link emailed", say("email.sent", "Pat", { kind: "reset" }) ===
 check("an email that failed, link shown", say("email.failed", "Pat", { linkShown: true }) === "couldn't email Pat; the link was shown to copy");
 check("a renamed store", say("store.renamed", "South", { name: ["Old South", "South"] }) === "renamed a store: Old South → South");
 check("a store contact", say("contact.added", "Sam", { role: "ptx_specialist", store: "North" }) === "added Sam as a store contact (PTx specialist, North)");
+check("an organization deactivated", say("organization.deactivated", "Prairie", { staff: 3, customer_logins: 1 })
+  === "deactivated the organization, turning off 3 staff logins and 1 customer login");
+check("…and reactivated", say("organization.reactivated", "Prairie", { staff: 1, customer_logins: 0 })
+  === "reactivated the organization, turning 1 staff login back on");
 check("customer inspections turned off", say("organization.changed", "Agri-Service", { customer_inspections: [true, false] }) === "turned customer inspections off");
 check("…and on", say("organization.changed", "Agri-Service", { customer_inspections: [false, true] }) === "turned customer inspections on");
 check("the promotions permission", say("person.changed", "Sam", { promotions: [false, true] }) === "changed Sam: can now manage promotions");

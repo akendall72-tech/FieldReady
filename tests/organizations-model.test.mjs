@@ -5,7 +5,7 @@
 
 import {
   blankOrganization, newOrganizationProblems, renameProblems, summary, ownerStatus, handoverMessage,
-  formStarted, staffLine, levelFor, levelLabel, LEVELS,
+  formStarted, staffLine, levelFor, levelLabel, LEVELS, loginCounts, inListOrder,
 } from "../js/organizations-model.js";
 import { newPasswordProblem } from "../js/people-model.js";
 
@@ -54,6 +54,9 @@ check("a full level isn't over it", staffLine(50, 50) === "50 of 50 staff");
 check("levels hold 50, 100, 150, 200, then any number", LEVELS.map((l) => l.limit).join() === "50,100,150,200,");
 check("the smallest level that holds the staff", [0, 50, 51, 150, 200, 201, 900].map(levelFor).join() === "1,1,2,3,4,5,5");
 check("levels read as ranges", levelLabel(2) === "Level 2 (51–100 staff)" && levelLabel(5) === "Level 5 (more than 200 staff)");
+check("deactivating says how many logins it turns off", loginCounts(3, 1) === "3 staff logins and 1 customer login");
+check("…leaving customer logins out when there are none", loginCounts(1, 0) === "1 staff login" && loginCounts(undefined, undefined) === "0 staff logins");
+check("deactivated organizations are listed last", inListOrder([{ id: "a", deactivatedAt: "2026-12-24T15:00:00Z" }, { id: "b" }, { id: "c", deactivatedAt: null }]).map((o) => o.id).join() === "b,c,a");
 check("owners with access off", ownerStatus({ active: false, waiting: true }) === "Access off");
 check("owners still on a temporary password", ownerStatus({ active: true, waiting: true }) === "Hasn't chosen a password yet");
 check("owners who chose a password", ownerStatus({ active: true, waiting: false }) === "Signed in");

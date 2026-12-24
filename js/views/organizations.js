@@ -1,7 +1,8 @@
 // The Organizations page, only for platform admins (public.platform_admins): every dealer using
 // Field Status, setting up a new one with its first owner, who runs it from there, renaming one
-// (only platform admins can, since 20261124100000_organization_names.sql), and setting its level
-// (how many staff logins it can have, 20261128100000_organization_levels.sql). Everything
+// (only platform admins can, since 20261124100000_organization_names.sql), setting its level
+// (how many staff logins it can have, 20261128100000_organization_levels.sql), and deactivating it or
+// reactivating it (20261224110000_deactivate_organizations.sql). Everything
 // goes through the `people` server function; the page shows names and counts only, never another
 // organization's records.
 
@@ -22,6 +23,8 @@ export function mountOrganizations(root, { profile }) {
     renaming: null,
     /** The organization whose level is being changed: { id, level } (as chosen, text), or null. */
     levelling: null,
+    /** The organization about to be deactivated (its id), or null: what happens shows first. */
+    deactivating: null,
     busy: false,
     loadError: null,
   };
@@ -141,23 +144,28 @@ export function mountOrganizations(root, { profile }) {
     return `
       <div class="card">
         <h2>Organizations</h2>
-        ${state.organizations.length ? `<ol class="org-list">${state.organizations.map(organizationRow).join("")}</ol>` : '<p class="hint">None yet.</p>'}
+        ${state.organizations.length ? `<ol class="org-list">${model.inListOrder(state.organizations).map(organizationRow).join("")}</ol>` : '<p class="hint">None yet.</p>'}
       </div>`;
   }
 
   function organizationRow(organization) {
     const yours = organization.id === profile.organization_id ? " <small>(yours)</small>" : "";
     const stores = organization.stores.map((store) => `${escape(store.name)}${store.active ? "" : " (turned off)"}`).join(", ");
+    const id = escape(organization.id);
+    const held = attr("disabled", state.busy || state.renaming || state.levelling || state.deactivating);
+    if (organization.deactivatedAt) return deactivatedRow(organization, stores, held);
     return `
       <li class="org">
         ${state.renaming?.id === organization.id ? renameForm(organization) : `
         <div class="org-head">
           <span><strong>${escape(organization.name)}</strong>${yours}
-            <button class="link" data-action="rename" data-org="${escape(organization.id)}"${attr("disabled", state.busy || state.renaming || state.levelling)}>Rename</button>
-            <button class="link" data-action="level" data-org="${escape(organization.id)}"${attr("disabled", state.busy || state.renaming || state.levelling)}>Change Level</button></span>
+            <button class="link" data-action="rename" data-org="${id}"${held}>Rename</button>
+            <button class="link" data-action="level" data-org="${id}"${held}>Change Level</button>
+            ${organization.id === profile.organization_id ? "" : `<button class="link danger-link" data-action="deactivate" data-org="${id}"${held}>Deactivate</button>`}</span>
           <span class="hint">${escape(model.summary(organization))}${organization.createdAt ? ` · since ${escape(new Date(organization.createdAt).toLocaleDateString(undefined, { dateStyle: "medium" }))}` : ""}</span>
         </div>`}
         ${state.levelling?.id === organization.id ? levelForm(organization) : ""}
+        ${state.deactivating === organization.id ? deactivateForm(organization) : ""}
         <p class="hint">Stores: ${stores || "none"}</p>
         <ol class="org-owners">
           ${organization.owners.map((owner) => `
@@ -170,6 +178,57 @@ export function mountOrganizations(root, { profile }) {
             </li>`).join("") || '<li class="hint">No owner yet.</li>'}
         </ol>
       </li>`;
+  }
+
+  /** A deactivated organization: when, who comes back, and Reactivate. */
+  function deactivatedRow(organization, stores, held) {
+    const day = new Date(organization.deactivatedAt).toLocaleDateString(undefined, { dateStyle: "medium" });
+    return `
+      <li class="org deactivated">
+        <div class="org-head">
+          <span><strong>${escape(organization.name)}</strong> <span class="tag">Deactivated</span>
+            <button class="link" data-action="reactivate" data-org="${escape(organization.id)}"${held}>Reactivate</button></span>
+          <span class="hint">Since ${escape(day)}</span>
+        </div>
+        <p class="hint">Nobody in it can sign in. Its records are kept, and reactivating it gives
+          ${escape(model.loginCounts(organization.pausedStaff, organization.pausedCustomerLogins))} their access back.</p>
+        <p class="hint">Stores: ${stores || "none"}${organization.owners.length ? ` · Owners: ${organization.owners.map((owner) => escape(owner.name || owner.email)).join(", ")}` : ""}</p>
+      </li>`;
+  }
+
+  function deactivateForm(organization) {
+    return `
+      <form class="rename-form" data-deactivate-form>
+        <p><strong>Deactivate ${escape(organization.name)}?</strong> ${escape(model.loginCounts(organization.staff, organization.customerLogins))}
+          lose access to the website and the app right away.</p>
+        <p class="hint">The next time each phone checks in, the app removes the organization's records from it, unless some
+          haven't synced yet: those stay on the phone. Nothing is deleted here. <strong>Reactivate</strong> gives the same
+          people their access back.</p>
+        <div class="actions">
+          <button class="danger" type="submit"${attr("disabled", state.busy)}>Deactivate Organization</button>
+          <button class="secondary" type="button" data-action="cancel-deactivate">Cancel</button>
+        </div>
+      </form>`;
+  }
+
+  function setActive(organizationId, active) {
+    const organization = state.organizations.find((o) => o.id === organizationId);
+    if (!organization) return;
+    return run(async () => {
+      const answer = await api.callPeople("setOrganizationActive", { organizationId: organization.id, active });
+      state.deactivating = null;
+      state.organizations = (await api.callPeople("listOrganizations", {})).organizations ?? [];
+      const logins = model.loginCounts(answer?.staff, answer?.customerLogins);
+      return active ? `Reactivated ${organization.name}: ${logins} back on.` : `Deactivated ${organization.name}: ${logins} turned off.`;
+    });
+  }
+
+  function reactivate(organizationId) {
+    const organization = state.organizations.find((o) => o.id === organizationId);
+    if (!organization) return;
+    const logins = model.loginCounts(organization.pausedStaff, organization.pausedCustomerLogins);
+    if (!confirm(`Reactivate ${organization.name}? ${logins} get their access back right away.`)) return;
+    return setActive(organizationId, true);
   }
 
   function levelForm(organization) {
@@ -330,6 +389,7 @@ export function mountOrganizations(root, { profile }) {
     if (event.target.closest("[data-add-form]")) return createOrganization();
     if (event.target.closest("[data-rename-form]")) return renameOrganization();
     if (event.target.closest("[data-level-form]")) return setLevel();
+    if (event.target.closest("[data-deactivate-form]")) return setActive(state.deactivating, false);
   }
 
   async function onClick(event) {
@@ -370,6 +430,15 @@ export function mountOrganizations(root, { profile }) {
       case "cancel-level":
         state.levelling = null;
         return render();
+      case "deactivate":
+        state.deactivating = element.dataset.org;
+        render();
+        root.querySelector("[data-deactivate-form] [data-action]")?.focus();
+        return;
+      case "cancel-deactivate":
+        state.deactivating = null;
+        return render();
+      case "reactivate": return reactivate(element.dataset.org);
       case "reset-owner": return resetOwner(element.dataset.id, element.dataset.org);
       case "reset-two-step": return resetTwoStep(element.dataset.id, element.dataset.name);
       case "dismiss-handover":

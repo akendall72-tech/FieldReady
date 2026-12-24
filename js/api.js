@@ -50,6 +50,15 @@ export async function loadProfile(userId) {
 }
 
 /**
+ * Whether a login with its access off lost it because its whole organization is deactivated. False when
+ * the check can't be made, such as before that column exists: it only decides what the page says.
+ */
+export async function organizationDeactivated(userId) {
+  const { data, error } = await supabase.from("profiles").select("organization_paused").eq("id", userId).maybeSingle();
+  return !error && data?.organization_paused === true;
+}
+
+/**
  * Whether this login may set up organizations (public.platform_admins). False when the check can't
  * be made, such as before that table exists, so signing in never depends on it.
  */
@@ -358,7 +367,7 @@ export async function saveCustomerInspections(organizationId, on) {
 }
 
 /** The people server function this website expects: its VERSION (supabase/functions/people/index.ts). */
-export const EXPECTED_FUNCTION_VERSION = "2026-12-05";
+export const EXPECTED_FUNCTION_VERSION = "2026-12-24";
 
 /** The deployed people function's version, or null when it predates the version check. */
 export async function functionVersion() {

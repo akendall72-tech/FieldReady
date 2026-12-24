@@ -62,6 +62,16 @@ export function summary(organization) {
   ].join(" · ");
 }
 
+/** "3 staff logins and 1 customer login" ("3 staff logins" with none), for what deactivating or reactivating changes. */
+export const loginCounts = (staff, customerLogins) => [
+  plural(Number(staff ?? 0), "staff login", "staff logins"),
+  Number(customerLogins ?? 0) ? plural(Number(customerLogins), "customer login", "customer logins") : "",
+].filter(Boolean).join(" and ");
+
+/** The list's order: organizations in use as they come, then deactivated ones. */
+export const inListOrder = (organizations) =>
+  [...organizations.filter((o) => !o.deactivatedAt), ...organizations.filter((o) => o.deactivatedAt)];
+
 /** The smallest level that holds this many staff logins. */
 export const levelFor = (staff) => LEVELS.find((l) => l.limit === null || staff <= l.limit).level;
 

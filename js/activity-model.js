@@ -3,6 +3,7 @@
 // tested on their own (tests/activity-model.test.mjs).
 
 import { listInfo } from "./options-model.js";
+import { loginCounts } from "./organizations-model.js";
 
 /** The page's filters, and the actions (by prefix) each one shows. */
 export const ACTIVITY_GROUPS = [
@@ -86,6 +87,8 @@ export function describeActivity(entry) {
       const level = pair(d.level);
       return level ? `changed the organization's level from Level ${level[0]} to Level ${level[1]}` : "changed the organization's level";
     }
+    case "organization.deactivated": return `deactivated the organization${d.staff === undefined ? "" : `, turning off ${loginCounts(d.staff, d.customer_logins)}`}`;
+    case "organization.reactivated": return `reactivated the organization${d.staff === undefined ? "" : `, turning ${loginCounts(d.staff, d.customer_logins)} back on`}`;
     case "organization.changed": {
       const on = pair(d.customer_inspections);
       if (on) return `turned customer inspections ${on[1] ? "on" : "off"}`;

@@ -7,7 +7,7 @@
 // two-step sign-in on enters their code before anything loads (the database shows them nothing
 // without it). Everyone on staff has an Account page to turn two-step sign-in on or off.
 
-import { supabase, signIn, signOut, loadProfile, isPlatformAdmin, chooseOwnPassword, describe, assuranceLevel, listFactors, verifyCode, functionVersion, EXPECTED_FUNCTION_VERSION, offersFunctionVersion, EXPECTED_OFFERS_VERSION } from "./api.js";
+import { supabase, signIn, signOut, loadProfile, organizationDeactivated, isPlatformAdmin, chooseOwnPassword, describe, assuranceLevel, listFactors, verifyCode, functionVersion, EXPECTED_FUNCTION_VERSION, offersFunctionVersion, EXPECTED_OFFERS_VERSION } from "./api.js";
 import { cleanCode, needsCode, verifiedFactor, WRONG_CODE, NOT_A_CODE } from "./two-step-model.js";
 import { escape } from "./ui.js";
 import { newPasswordProblem, canEditSetup, seesPromotions } from "./people-model.js";
@@ -319,6 +319,10 @@ async function show(session) {
       return;
     }
     const profile = await loadProfile(session.user.id);
+    if (profile && !profile.active && await organizationDeactivated(profile.id)) {
+      renderNoAccess(session.user.email, "Your dealer's Field Status account is deactivated, so nobody there can sign in. Its records are kept. Contact your dealer, or Prime Theory Labs if you work there.");
+      return;
+    }
     if (!profile || !profile.active) {
       renderNoAccess(session.user.email, "Nobody has given this login access to Field Status. Ask your Field Status owner.");
       return;
