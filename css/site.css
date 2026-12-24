@@ -361,6 +361,17 @@ details.answer-groups summary { cursor: pointer; font-weight: 600; font-size: 0.
 .receiver-move label.inline { flex: 1 1 260px; min-width: 0; white-space: nowrap; }
 .receiver-move label.inline select { flex: 1; min-width: 0; width: 100%; }
 
+/* Headers: the ones on a machine, or the machine a header is on. */
+ul.header-list { list-style: none; margin: 8px 0 0; padding: 0; }
+.header-list li { display: flex; gap: 12px; align-items: center; justify-content: space-between; border-top: 1px solid var(--hairline); padding: 8px 0; }
+.header-list li:first-child { border-top: none; }
+.header-text { display: flex; flex-direction: column; min-width: 0; }
+.header-text .hint { margin: 0; overflow-wrap: anywhere; }
+.header-list .tools { flex-shrink: 0; }
+.header-attach { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-top: 12px; }
+.header-attach label.inline { flex: 1 1 260px; min-width: 0; margin: 0; white-space: nowrap; }
+.header-attach label.inline select { flex: 1; min-width: 0; width: 100%; }
+
 @media (max-width: 860px) {
   .person, .store, .contact-row { grid-template-columns: 1fr; }
   .customer-head { flex-direction: column; }

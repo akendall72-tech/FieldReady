@@ -108,6 +108,13 @@ check("…its points in the window, oldest first, with older ones counted", fend
 check("over a year since: due", lines.rows.find((r) => r.machine.id === "m-b").due);
 check("never inspected: due, with no points", lines.rows[1].due && lines.rows[1].points.length === 0 && lines.rows[1].last === null);
 check("last inspected in words", lastInspectedWords(lines.rows[1], today) === "Never inspected" && lastInspectedWords(fendt, today).endsWith("· 7 weeks ago"));
+{
+  const header = { id: "m-h", equipment_type: "header", manufacturer: "Gleaner", model_name: "9255" };
+  const shown = (rows) => machineTimelines([...machines, header], rows, details, today).rows.find((r) => r.machine.id === "m-h");
+  check("a header isn't due by itself", shown(inspections) === undefined);
+  const old = { ...inspections[0], id: "i-h", machine_id: "m-h", finalized_at: "2024-03-01T15:00:00Z" };
+  check("…and shows once it's been inspected by itself", shown([...inspections, old]) && !shown([...inspections, old]).due);
+}
 check("the window is the last three years", lines.end === today && daysBetween(lines.start, today) === 1096);
 
 print(`${passed} passed, ${failures.length} failed`);

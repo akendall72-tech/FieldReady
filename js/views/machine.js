@@ -14,6 +14,10 @@
 // Maintenance and weekly checks (2026-12-05): a ring per maintenance item (maintenance-model.js, the
 // same rules as the app), Log Maintenance and Add Item for whoever can change the machine, the
 // maintenance log, and the machine's recent weekly checks (done in the app).
+//
+// Headers (2026-12-24): a header is a machine of its own, on one machine at a time. A combine's or
+// windrower's page lists the headers on it, attaches the farm's others, takes them off, and adds new
+// ones; a header's page says which machine it's on. Opening one from the other stays on this page.
 
 import * as api from "../api.js";
 import { escape, attr, notice } from "../ui.js";
@@ -47,8 +51,13 @@ export function mountMachine(root, ctx) {
     subscriptions: {},
     /** Questions being answered by typing ("Not on the list…" chosen). */
     typing: new Set(),
-    /** The customer's machines, for moving a receiver between them. */
+    /** The customer's machines, for moving a receiver or a header between them, and whose they are. */
     farmMachines: [],
+    farmFor: null,
+    /** While adding a header from a machine's page: that machine. */
+    headerFor: null,
+    /** A header's finished inspections with the machine it was on, newest first. */
+    headerInspections: [],
     /** Update Readings: open, and what's typed for each meter ({ text, cantRead, reason, confirmedLower }). */
     metersOpen: false,
     meters: {},
@@ -76,6 +85,10 @@ export function mountMachine(root, ctx) {
   /** Aftermarket guidance: subscriptions belong to a receiver (from the saved machine, not unsaved edits). */
   const tiesToReceivers = () => Boolean(state.machine) && model.tiesSubscriptionsToReceivers(rows, state.machine);
   const receivers = () => (state.machine?.technology_components ?? []).filter(model.isReceiver);
+  const isHeader = () => state.draft?.equipment_type === model.HEADER;
+  const takesHeaders = (machine) => model.usesHeaders(rows, machine?.equipment_type ?? "tractor");
+  /** A machine nothing finished depends on: no inspection of its own, and none that covered this header. */
+  const deletable = () => model.canDeleteMachine(state.machine) && !state.headerInspections.length;
   const isDirty = () => JSON.stringify(state.draft) !== state.saved
     || Object.keys(state.components).length > 0 || Object.keys(state.subscriptions).length > 0
     || (state.metersOpen && Object.keys(state.meters).length > 0)
@@ -90,6 +103,7 @@ export function mountMachine(root, ctx) {
       guidance_system: machine.guidance_system ?? "other", guidance_software: machine.guidance_software ?? "unknown",
       steering: machine.steering ?? "unknown", correction: machine.correction ?? "unknown",
       details: { ...(machine.details ?? {}) },
+      attached_to: machine.attached_to ?? null,
     };
   }
 
@@ -102,7 +116,33 @@ export function mountMachine(root, ctx) {
   }
 
   async function loadFarm() {
-    state.farmMachines = state.machine?.customer_id ? await api.loadCustomerMachines(state.machine.customer_id) : [];
+    const customer = state.machine?.customer_id ?? state.draft?.customer_id ?? null;
+    state.farmMachines = customer ? await api.loadCustomerMachines(customer) : [];
+    state.farmFor = customer;
+  }
+
+  /** The chosen customer's machines, for a header's Attached to while its details are being filled in. */
+  async function loadFarmForDraft() {
+    const customer = state.draft.customer_id;
+    if (!isHeader() || !customer || state.farmFor === customer) return;
+    try {
+      const machines = await api.loadCustomerMachines(customer);
+      if (state.draft.customer_id !== customer) return;
+      state.farmMachines = machines;
+      state.farmFor = customer;
+      render();
+    } catch (error) {
+      notice(root, api.describe(error), "error");
+    }
+  }
+
+  /** The finished inspections a header was part of; read separately so a failure doesn't stop the page. */
+  async function loadHeaderInspections() {
+    try {
+      state.headerInspections = state.machine?.equipment_type === model.HEADER ? await api.loadHeaderInspections(state.machine.id) : [];
+    } catch {
+      state.headerInspections = [];
+    }
   }
 
   async function load(id) {
@@ -111,7 +151,8 @@ export function mountMachine(root, ctx) {
       state.machine = await api.loadMachine(id);
       state.draft = draftFrom(state.machine);
       state.saved = JSON.stringify(state.draft);
-      await Promise.all([loadFarm(), loadWeekly()]);
+      state.headerFor = null;
+      await Promise.all([loadFarm(), loadWeekly(), loadHeaderInspections()]);
       state.loadError = null;
     } catch (error) {
       state.loadError = api.describe(error);
@@ -128,6 +169,39 @@ export function mountMachine(root, ctx) {
     render();
   }
 
+  /** Nothing half-entered from the machine that was open. */
+  function clearEntries() {
+    Object.assign(state, { components: {}, subscriptions: {}, metersOpen: false, meters: {}, maintItem: null, maintRecord: null, logShown: 5, weekly: null, headerInspections: [] });
+    state.typing.clear();
+  }
+
+  const mayLeave = () => !isDirty() || confirm("You have unsaved changes to this machine. Leave without saving?");
+
+  /** Opens another machine on this page (a header, or the machine a header is on). */
+  function openOther(id) {
+    if (!mayLeave()) return;
+    clearEntries();
+    root.innerHTML = '<p class="loading">Loading the machine…</p>';
+    window.scrollTo(0, 0);
+    return load(id);
+  }
+
+  /** A new header for the machine that's open: its customer, store, and place filled in, and attached when saved. */
+  function startHeader() {
+    if (!mayLeave()) return;
+    const machine = state.machine;
+    clearEntries();
+    state.headerFor = machine;
+    state.machine = null;
+    state.draft = draftFrom({
+      equipment_type: model.HEADER, customer_id: machine.customer_id, location_id: machine.location_id, yard_location: machine.yard_location, attached_to: machine.id,
+    });
+    state.saved = JSON.stringify(state.draft);
+    render();
+    window.scrollTo(0, 0);
+    root.querySelector('[data-field="manufacturer"]')?.focus();
+  }
+
   // ---------------------------------------------------------------- rendering
 
   function render() {
@@ -142,10 +216,10 @@ export function mountMachine(root, ctx) {
     const customer = customers.find((c) => c.id === state.draft.customer_id);
     root.innerHTML = `
       <div data-notice></div>
-      <button class="link back" data-action="close">${backLabel}</button>
+      <button class="link back" data-action="close">${state.headerFor ? `← ${escape(model.machineName(state.headerFor))}` : backLabel}</button>
       <div class="toolbar">
         <div>
-          <h1>${escape(machine ? model.machineName(machine) : "New machine")}</h1>
+          <h1>${escape(machine ? model.machineName(machine) : isHeader() ? "New header" : "New machine")}</h1>
           <p class="meta">${escape([isCustomer ? "" : customer?.name, isCustomer ? "" : storeName(state.draft.location_id), machine?.serial_number, machine?.archived_at ? "Archived" : ""].filter(Boolean).join(" · "))}</p>
           ${machine ? `<p class="meta">${model.historyWords(machine, "finalized") || "No finalized inspections"}. Inspections are done in the app.</p>` : ""}
         </div>
@@ -158,7 +232,7 @@ export function mountMachine(root, ctx) {
           ${editable() ? `<button class="secondary" data-action="mark-checked"${attr("disabled", state.busy)}>Mark Checked</button>` : ""}
         </div>` : ""}
       ${detailsCard()}
-      ${machine ? metersCard() + maintenanceCard() + weeklyCard() + featuresCard() + componentsCard() + (hasGuidance() || machine.correction_subscriptions?.length ? subscriptionsCard() : "") + manageCard() : ""}`;
+      ${machine ? headersCard() + placementCard() + metersCard() + maintenanceCard() + (machine.equipment_type === model.HEADER ? "" : weeklyCard()) + featuresCard() + componentsCard() + (hasGuidance() || machine.correction_subscriptions?.length ? subscriptionsCard() : "") + manageCard() : ""}`;
   }
 
   const disabled = () => attr("disabled", !editable() || state.busy);
@@ -190,6 +264,7 @@ export function mountMachine(root, ctx) {
           <label>Model year <input data-field="model_year" inputmode="numeric" value="${escape(d.model_year ?? "")}"${disabled()}></label>
           <label>Serial number <input data-field="serial_number" value="${escape(d.serial_number)}"${disabled()}></label>
           <label>Kept at (yard, shed…) <input data-field="yard_location" value="${escape(d.yard_location)}"${disabled()}></label>
+          ${isHeader() ? attachedToField() : ""}
           ${isCustomer ? "" : `<label>Store
             <select data-field="location_id"${disabled()}>
               ${storeOptions.map((s) => `<option value="${escape(s.id)}"${attr("selected", s.id === d.location_id)}>${escape(s.name)}${s.active ? "" : " (not in use)"}</option>`).join("")}
@@ -213,10 +288,114 @@ export function mountMachine(root, ctx) {
         <p class="form-error" data-problems></p>
         ${editable() ? `
           <div class="actions">
-            <button class="primary" data-action="save-details"${attr("disabled", state.busy)}>${state.machine ? "Save Details" : "Add Machine"}</button>
+            <button class="primary" data-action="save-details"${attr("disabled", state.busy)}>${state.machine ? "Save Details" : isHeader() ? "Add Header" : "Add Machine"}</button>
             ${state.machine ? "" : '<button class="secondary" data-action="close">Cancel</button>'}
           </div>` : ""}
       </div>`;
+  }
+
+  // ---------------------------------------------------------------- headers
+
+  /** Which machine a header is on: the customer's machines that take one, or none. */
+  function attachedToField() {
+    const d = state.draft;
+    const targets = model.attachTargets(rows, state.farmMachines, { ...d, id: state.machine?.id });
+    const elsewhere = d.attached_to && !targets.some((m) => m.id === d.attached_to);
+    return `
+      <label>Attached to
+        <select data-field="attached_to"${disabled()}>
+          <option value="">Not attached</option>
+          ${targets.map((m) => `<option value="${escape(m.id)}"${attr("selected", m.id === d.attached_to)}>${escape([model.machineName(m), m.serial_number].filter(Boolean).join(" · "))}</option>`).join("")}
+          ${elsewhere ? `<option value="${escape(d.attached_to)}" selected>${state.farmFor === d.customer_id ? "A machine at another store" : "Loading…"}</option>` : ""}
+        </select>
+      </label>`;
+  }
+
+  const headerFacts = (header) => [model.headerSummary(rows, header), header.serial_number ? `Serial ${header.serial_number}` : "No serial number"].filter(Boolean).join(" · ");
+
+  /** The headers on a machine that takes them: open one, take it off, attach another, or add a new one. */
+  function headersCard() {
+    const machine = state.machine;
+    const attached = model.attachedHeaders(state.farmMachines, machine);
+    if (machine.equipment_type === model.HEADER || (!takesHeaders(machine) && !attached.length)) return "";
+    const others = model.attachableHeaders(state.farmMachines, machine);
+    const canChange = editable() && !machine.archived_at;
+    return `
+      <div class="card">
+        <h2>Headers</h2>
+        <p class="hint">Each header keeps its own model, serial number, width, and options, and prints on this machine's reports. Pick the ones an inspection covers when you start it in the app.</p>
+        ${attached.length ? `
+          <ul class="header-list">
+            ${attached.map((header) => `
+              <li>
+                <span class="header-text"><strong>${escape(model.machineName(header))}</strong><span class="hint">${escape(headerFacts(header))}</span></span>
+                <span class="tools">
+                  <button class="link" data-action="open-other" data-id="${escape(header.id)}">Open</button>
+                  ${canChange ? `<button class="link" data-action="detach-header" data-id="${escape(header.id)}"${attr("disabled", state.busy)}>Take Off</button>` : ""}
+                </span>
+              </li>`).join("")}
+          </ul>` : '<p class="hint">No header attached.</p>'}
+        ${canChange ? `
+          <div class="header-attach">
+            ${others.length ? `
+              <label class="inline">Attach
+                <select data-attach${attr("disabled", state.busy)}>
+                  <option value="">Choose a header</option>
+                  ${others.map((header) => `<option value="${escape(header.id)}">${escape([model.machineName(header), headerFacts(header), model.attachedWords(state.farmMachines, header)].filter(Boolean).join(" · "))}</option>`).join("")}
+                </select></label>
+              <button class="secondary" data-action="attach-header"${attr("disabled", state.busy)}>Attach Header</button>` : ""}
+            <button class="secondary" data-action="new-header"${attr("disabled", state.busy)}>Add New Header</button>
+          </div>` : ""}
+      </div>`;
+  }
+
+  /** A header's page: the machine it's on, and the finished inspections it was part of there. */
+  function placementCard() {
+    const header = state.machine;
+    if (header.equipment_type !== model.HEADER) return "";
+    const machine = state.farmMachines.find((m) => m.id === header.attached_to);
+    const day = (stamp) => new Date(stamp).toLocaleDateString(undefined, { dateStyle: "medium" });
+    return `
+      <div class="card">
+        <h2>Machine</h2>
+        <ul class="header-list">
+          <li>
+            <span class="header-text"><strong>${escape(machine ? model.machineName(machine) : header.attached_to ? "A machine at another store" : "Not attached")}</strong>
+              <span class="hint">${machine ? escape(machine.serial_number ? `Serial ${machine.serial_number}` : "No serial number") : "Choose it above under Attached to, or attach this header from the machine's page."}</span></span>
+            ${machine ? `<span class="tools"><button class="link" data-action="open-other" data-id="${escape(machine.id)}">Open</button></span>` : ""}
+          </li>
+        </ul>
+        ${state.headerInspections.length ? `
+          <h3>Inspected with its machine</h3>
+          <ul class="header-list">
+            ${state.headerInspections.slice(0, 10).map((inspection) => {
+              const on = state.farmMachines.find((m) => m.id === inspection.machine_id);
+              return `<li><span class="header-text"><strong>${escape(day(inspection.finalized_at))}</strong><span class="hint">${escape([on ? `With ${model.machineName(on)}` : "With another machine", inspection.technician_name, inspection.done_by_customer ? "By the farm" : ""].filter(Boolean).join(" · "))}</span></span></li>`;
+            }).join("")}
+          </ul>` : ""}
+      </div>`;
+  }
+
+  function attachHeader() {
+    const header = state.farmMachines.find((m) => m.id === root.querySelector("[data-attach]")?.value);
+    if (!header) return notice(root, "Choose the header to attach.", "error");
+    const machine = state.machine;
+    const where = model.attachedWords(state.farmMachines, header);
+    if (where && !confirm(`Move ${model.machineName(header)} to ${model.machineName(machine)}? It comes off ${where.replace(/^On /, "").replace(/^a machine/, "the machine")}.`)) return;
+    return run(async () => {
+      await api.attachHeader(header.id, machine.id);
+      await loadFarm();
+      return `Attached ${model.machineName(header)}. Phones pick up the change at their next sync.`;
+    });
+  }
+
+  function detachHeader(id) {
+    const header = state.farmMachines.find((m) => m.id === id);
+    return run(async () => {
+      await api.attachHeader(id, null);
+      await loadFarm();
+      return `Took off ${header ? model.machineName(header) : "the header"}. Phones pick up the change at their next sync.`;
+    });
   }
 
   /** The equipment type's questions, each with "Not answered" plus its answers. */
@@ -225,7 +404,7 @@ export function mountMachine(root, ctx) {
     const questions = model.questionsFor(rows, d.equipment_type, Object.keys(d.details));
     if (!questions.length) return "";
     return `
-      <h3>About this machine</h3>
+      <h3>${isHeader() ? "About this header" : "About this machine"}</h3>
       <div class="grid2">
         ${questions.map((question) => {
           const answer = d.details[question.value];
@@ -686,8 +865,8 @@ export function mountMachine(root, ctx) {
     if (!shown.length) return "";
     return `
       <div class="card">
-        <h2>${model.hasPlanterTechnology(rows, type) ? "Planter technology" : "Optional features"}</h2>
-        <p class="hint">The inspection checks a ${model.hasPlanterTechnology(rows, type) ? "product" : "feature"} only when it's marked Installed. Changes save right away.</p>
+        <h2>${model.hasPlanterTechnology(rows, type) ? "Planter technology" : type === model.HEADER ? "Options" : "Optional features"}</h2>
+        <p class="hint">${type === model.HEADER ? "Mark what's on this header. Installed options print on the report." : `The inspection checks a ${model.hasPlanterTechnology(rows, type) ? "product" : "feature"} only when it's marked Installed.`} Changes save right away.</p>
         <div class="feature-list">
           ${shown.map((feature) => `
             <label class="feature-row">
@@ -861,10 +1040,10 @@ export function mountMachine(root, ctx) {
       <div class="card">
         <h2>Archive or delete</h2>
         <p class="hint">Archived machines are hidden from lists in the app and here, with their history kept.${isCustomer ? " Only your dealer can bring one back." : ""}
-          ${model.canDeleteMachine(machine) ? "Deleting removes the machine and its technology and draft inspections everywhere." : "This machine has finalized inspections, so it can be archived but not deleted."}</p>
+          ${deletable() ? "Deleting removes the machine and its technology and draft inspections everywhere." : "This machine has finalized inspections, so it can be archived but not deleted."}</p>
         <div class="actions">
           <button class="secondary" data-action="archive"${attr("disabled", state.busy)}>${machine.archived_at ? "Bring Back" : "Archive"}</button>
-          ${model.canDeleteMachine(machine) ? `<button class="danger" data-action="delete"${attr("disabled", state.busy)}>Delete Machine</button>` : ""}
+          ${deletable() ? `<button class="danger" data-action="delete"${attr("disabled", state.busy)}>Delete Machine</button>` : ""}
         </div>
       </div>`;
   }
@@ -920,16 +1099,24 @@ export function mountMachine(root, ctx) {
     }
     if (element.dataset.field && state.draft) {
       const field = element.dataset.field;
-      state.draft[field] = element.value;
+      state.draft[field] = field === "attached_to" ? element.value || null : element.value;
       if (field === "guidance_system") {
         state.draft.steering = model.steeringFor(rows, element.value, state.draft.steering);
         state.draft.guidance_software = model.softwareAfterSystemChange(rows, element.value, state.draft.guidance_software);
         return render();
       }
-      if (field === "equipment_type") return render();
+      if (field === "equipment_type") {
+        render();
+        return loadFarmForDraft();
+      }
       if (field === "customer_id") {
         const customer = customers.find((c) => c.id === element.value);
         if (customer && !state.machine) state.draft.location_id = customer.location_id;
+        // A header can't stay on the last customer's machine.
+        if (isHeader()) {
+          state.draft.attached_to = null;
+          return loadFarmForDraft();
+        }
       }
       return;
     }
@@ -984,6 +1171,10 @@ export function mountMachine(root, ctx) {
     switch (element.dataset.action) {
       case "close": return close();
       case "save-details": return saveDetails();
+      case "open-other": return openOther(id);
+      case "new-header": return startHeader();
+      case "attach-header": return attachHeader();
+      case "detach-header": return detachHeader(id);
       case "add-component":
         state.components.new = { ...BLANK_COMPONENT, kind: model.choices(rows, "component_kind", { equipmentType: state.machine.equipment_type ?? "tractor" })[0]?.value ?? "other" };
         return render();
@@ -1067,6 +1258,7 @@ export function mountMachine(root, ctx) {
     state.typing.clear();
     state.draft = draftFrom(state.machine);
     state.saved = JSON.stringify(state.draft);
+    if (state.machine.equipment_type === model.HEADER || takesHeaders(state.machine)) await loadFarm();
   }
 
   function saveDetails() {
@@ -1075,7 +1267,9 @@ export function mountMachine(root, ctx) {
     return run(async () => {
       const saved = await api.saveMachine(state.machine ?? { organization_id: profile.organization_id }, model.cleanMachine(state.draft, rows));
       state.machine = { id: saved.id };
+      state.headerFor = null;
       await reload();
+      if (isNew && isHeader()) return state.machine.attached_to ? "Header added and attached. Mark its options below." : "Header added. Mark its options below.";
       return isNew ? "Machine added. Add its components, features, and subscriptions below." : "Saved. Phones pick up the change at their next sync.";
     });
   }
@@ -1155,7 +1349,9 @@ export function mountMachine(root, ctx) {
   }
 
   function close() {
-    if (isDirty() && !confirm("You have unsaved changes to this machine. Leave without saving?")) return;
+    // Leaving a new header goes back to the machine it was for.
+    if (state.headerFor && !state.machine) return openOther(state.headerFor.id);
+    if (!mayLeave()) return;
     ctx.onClose();
   }
 

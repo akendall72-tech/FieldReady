@@ -10,6 +10,7 @@ import {
   softwareFits, softwareFor, softwareAfterSystemChange,
   tiesSubscriptionsToReceivers, isReceiver, receiverSummary, receiverMoveTargets, subscriptionProblems, moveQuestion,
   metersFor, meterUnit, meterNumber, formatReading, meterProblem, meterReadingFrom, withReading,
+  isHeader, usesHeaders, attachedHeaders, attachableHeaders, attachTargets, headerSummary, attachedWords, inListOrder,
 } from "../js/equipment-model.js";
 
 let passed = 0;
@@ -226,6 +227,41 @@ check("the move question names what moves", moveQuestion("AG-25", 1, "Fendt 724"
   check("a reading is saved with its day", JSON.stringify(meterReadingFrom({ text: "1,300" }, last, "2026-12-04")) === '{"value":1300,"readOn":"2026-12-04"}');
   check("nothing saved until it's ready", meterReadingFrom({ text: "12" }, last, "2026-12-04") === null);
   check("other meters keep their readings", JSON.stringify(withReading({ a: { value: 1 } }, "b", { value: 2 })) === '{"a":{"value":1},"b":{"value":2}}');
+}
+
+{
+  // Headers (2026-12-24): machines of their own, on one machine at a time.
+  const type = (value, usesIt) => ({ list: "equipment_type", value, label: value, parent_value: null, sort_order: 0, active: true, details: usesIt === undefined ? {} : { usesHeaders: usesIt } });
+  const question = (value, equipment, order = 0) => ({ list: "machine_question", value, label: value, parent_value: null, sort_order: order, active: true, details: { equipment, typed: true } });
+  const answer = (parent, value, label) => ({ list: "machine_answer", value, label, parent_value: parent, sort_order: 0, active: true, details: {} });
+  const rows = [
+    type("combine", true), type("windrower", true), type("tractor"), type("header", true),
+    question("separator", ["combine"]), question("combineHeader", ["combine"], 1), question("headerType", ["header"]), question("headerRows", ["header"], 1),
+    answer("headerType", "corn", "Corn head"), answer("headerRows", "rows8", "8 rows"), answer("combineHeader", "corn", "Corn"),
+  ];
+  const farm = [
+    { id: "c", customer_id: "a", equipment_type: "combine", manufacturer: "Gleaner", model_name: "S98" },
+    { id: "w", customer_id: "a", equipment_type: "windrower", manufacturer: "MF", model_name: "WR9980" },
+    { id: "t", customer_id: "a", equipment_type: "tractor", manufacturer: "Fendt", model_name: "724" },
+    { id: "h1", customer_id: "a", equipment_type: "header", manufacturer: "Gleaner", model_name: "9255", serial_number: "1", attached_to: "c" },
+    { id: "h2", customer_id: "a", equipment_type: "header", manufacturer: "Gleaner", model_name: "3308", serial_number: "2", attached_to: "w", details: { headerType: "corn", headerRows: "rows8" } },
+    { id: "h3", customer_id: "a", equipment_type: "header", manufacturer: "Geringhoff", model_name: "Custom", serial_number: "3", attached_to: null, details: { headerType: "Stripper" } },
+    { id: "h4", customer_id: "a", equipment_type: "header", manufacturer: "Old", model_name: "One", attached_to: "c", archived_at: "2026-01-01" },
+    { id: "h5", customer_id: "b", equipment_type: "header", manufacturer: "Other", model_name: "Farm", attached_to: null },
+  ];
+  const [combine, , , draper, corn, loose] = farm;
+  check("a header, and what takes one", isHeader(draper) && !isHeader(combine) && usesHeaders(rows, "combine") && !usesHeaders(rows, "tractor") && !usesHeaders(rows, "header"));
+  check("the headers on a machine, not archived ones", attachedHeaders(farm, combine).map((h) => h.id).join() === "h1");
+  check("the farm's others can go on it, unattached first", attachableHeaders(farm, combine).map((h) => h.id).join() === "h3,h2");
+  check("a header goes on the farm's machines that take one", attachTargets(rows, farm, draper).map((m) => m.id).join() === "c,w");
+  check("…and keeps showing the one it's on", attachTargets(rows, farm, { ...loose, attached_to: "t" }).map((m) => m.id).join() === "t,c,w");
+  check("a header in a few words, typed answers as written", headerSummary(rows, corn) === "Corn head · 8 rows" && headerSummary(rows, loose) === "Stripper" && headerSummary(rows, draper) === "");
+  check("where a header is", attachedWords(farm, corn) === "On MF WR9980" && attachedWords(farm, loose) === "" && attachedWords([corn], corn) === "On a machine at another store");
+  check("lists put a header right after its machine", inListOrder(farm.slice(0, 6)).map((m) => m.id).join() === "t,h3,c,h1,w,h2");
+  check("only a header is saved attached", cleanMachine({ ...draper }, rows).attached_to === "c" && cleanMachine({ ...combine, attached_to: "w" }, rows).attached_to === null
+    && cleanMachine({ ...loose, attached_to: "" }, rows).attached_to === null);
+  check("questions the headers answer aren't asked or kept", questionsFor(rows, "combine", ["combineHeader"]).map((q) => q.value).join() === "separator"
+    && JSON.stringify(cleanAnswers(rows, "combine", { combineHeader: "corn", separator: "rotary" })) === '{"separator":"rotary"}');
 }
 
 print(`${passed} passed, ${failures.length} failed`);

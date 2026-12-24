@@ -131,8 +131,7 @@ export function mountCustomers(root, { profile }) {
     const edit = model.canEdit(viewer, customer.location_id);
     const manageLogins = logins.canManageCustomer(viewer, customer);
     const theirs = machinesOf(customer);
-    const shown = theirs.filter((machine) => state.archived || !machine.archived_at)
-      .sort((a, b) => model.machineName(a).localeCompare(model.machineName(b)));
+    const shown = model.inListOrder(theirs.filter((machine) => state.archived || !machine.archived_at));
     const hidden = theirs.length - shown.length;
     const details = [storeName(customer.location_id), customer.phone, customer.email].filter(Boolean);
     return `
@@ -157,6 +156,8 @@ export function mountCustomers(root, { profile }) {
   function machineRow(machine) {
     const type = machine.equipment_type ?? "tractor";
     const details = [
+      model.isHeader(machine) ? model.attachedWords(state.machines, machine) : "",
+      model.isHeader(machine) ? model.headerSummary(state.options, machine) : "",
       machine.serial_number ? `Serial ${machine.serial_number}` : "",
       machine.model_year ?? "",
       model.historyWords(machine, "finalized"),

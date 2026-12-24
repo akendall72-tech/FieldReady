@@ -209,7 +209,8 @@ export function timelineTicks(start, end) {
 /**
  * Each active machine with its finished inspections (newest first), its newest result, whether it's
  * due (no inspection in the last 365 days), and the points on its timeline. Machines needing
- * attention come first: not ready, then due, then the rest, each by name.
+ * attention come first: not ready, then due, then the rest, each by name. A header is checked with
+ * its machine, so it's never due and shows only once it's been inspected by itself.
  */
 export function machineTimelines(machines, inspections, details, today, years = TIMELINE_YEARS) {
   const start = addDays(today, -Math.round(years * 365.25));
@@ -218,13 +219,14 @@ export function machineTimelines(machines, inspections, details, today, years = 
     if (!byMachine.has(row.machine_id)) byMachine.set(row.machine_id, []);
     byMachine.get(row.machine_id).push(row);
   }
-  const rows = machines.filter((machine) => !machine.archived_at).map((machine) => {
+  const isHeader = (machine) => machine.equipment_type === "header";
+  const rows = machines.filter((machine) => !machine.archived_at && (!isHeader(machine) || byMachine.has(machine.id))).map((machine) => {
     const list = (byMachine.get(machine.id) ?? []).slice()
       .sort((a, b) => String(b.finalized_at).localeCompare(String(a.finalized_at)) || String(a.id).localeCompare(String(b.id)));
     const last = list[0] ?? null;
     const lastDay = last ? localDay(last.finalized_at) : null;
     const lastResult = last ? details.get(last.id)?.result ?? null : null;
-    const due = !lastDay || daysBetween(lastDay, today) > 365;
+    const due = !isHeader(machine) && (!lastDay || daysBetween(lastDay, today) > 365);
     const points = list
       .map((row) => ({ id: row.id, day: localDay(row.finalized_at), result: details.get(row.id)?.result ?? null }))
       .filter((point) => point.day >= start)

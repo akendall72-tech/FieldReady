@@ -38,7 +38,8 @@ export function mountFarm(root, { profile }) {
   }
 
   function machineCard(machine) {
-    const facts = [typeLabel(machine.equipment_type), machine.model_year, machine.serial_number ? `Serial ${machine.serial_number}` : ""]
+    const facts = [typeLabel(machine.equipment_type), model.isHeader(machine) ? model.headerSummary(state.options, machine) : "",
+      model.attachedWords(state.machines, machine), machine.model_year, machine.serial_number ? `Serial ${machine.serial_number}` : ""]
       .filter(Boolean).join(" · ");
     return `
       <li>
@@ -52,7 +53,7 @@ export function mountFarm(root, { profile }) {
 
   function render() {
     if (state.machinePage) return;
-    const active = state.machines.filter((machine) => !machine.archived_at).sort((a, b) => model.machineName(a).localeCompare(model.machineName(b)));
+    const active = model.inListOrder(state.machines.filter((machine) => !machine.archived_at));
     const archived = state.machines.filter((machine) => machine.archived_at);
     root.innerHTML = `
       <div data-notice></div>

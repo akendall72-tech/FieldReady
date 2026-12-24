@@ -605,7 +605,7 @@ export async function deleteContact(id) {
 
 // ---------------------------------------------------------------- customers and machines
 
-const MACHINE_LIST_COLUMNS = "id, organization_id, customer_id, location_id, equipment_type, manufacturer, model_name, model_year, serial_number, archived_at, customer_changed, updated_at";
+const MACHINE_LIST_COLUMNS = "id, organization_id, customer_id, location_id, equipment_type, manufacturer, model_name, model_year, serial_number, details, attached_to, archived_at, customer_changed, updated_at";
 
 /** Every machine this person may see, with how many finalized inspections each has. */
 export async function loadMachines() {
@@ -678,6 +678,24 @@ export async function saveMeters(machine, meters) {
   if (rows.length === 0) throw new SaveConflict("Someone else changed this machine since you opened it.");
 }
 
+/** Puts a header on a machine (taking it off the one it was on), or takes it off with null. */
+export async function attachHeader(headerId, machineId) {
+  const rows = unwrap(await supabase.from("machines").update({ attached_to: machineId }).eq("id", headerId).select("id, attached_to"));
+  if (rows.length === 0) throw new Error("That wasn't saved. Your access may not allow it.");
+  if ((rows[0].attached_to ?? null) !== (machineId ?? null)) throw new Error("That header can't go on this machine. Both have to belong to the same customer.");
+}
+
+/** Finished inspections of machines this header was inspected with, newest first. */
+export async function loadHeaderInspections(headerId) {
+  return loadAll(() => supabase
+    .from("inspections")
+    .select("id, machine_id, finalized_at, technician_name, done_by_customer")
+    .contains("header_ids", JSON.stringify([headerId]))
+    .eq("status", "finalized")
+    .order("finalized_at", { ascending: false })
+    .order("id", { ascending: true }));
+}
+
 export async function markChecked(machine) {
   const rows = unwrap(await supabase.from("machines").update({ customer_changed: false })
     .eq("id", machine.id).eq("updated_at", machine.updated_at).select("id, customer_changed"));
@@ -741,11 +759,11 @@ export async function moveComponent(id, machineId) {
   if (rows.length === 0) throw new Error("The receiver wasn't moved. Your access may not allow it.");
 }
 
-/** A customer's machines (to move a receiver between), oldest first. */
+/** A customer's machines (to move a receiver or attach a header between), oldest first. */
 export async function loadCustomerMachines(customerId) {
   return loadAll(() => supabase
     .from("machines")
-    .select("id, customer_id, location_id, manufacturer, model_name, model_year, serial_number, equipment_type, guidance_system, archived_at")
+    .select("id, customer_id, location_id, manufacturer, model_name, model_year, serial_number, equipment_type, guidance_system, details, attached_to, archived_at")
     .eq("customer_id", customerId)
     .order("created_at", { ascending: true })
     .order("id", { ascending: true }));

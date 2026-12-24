@@ -17,7 +17,7 @@
 import * as api from "../api.js";
 import { escape, attr, formatDate, notice } from "../ui.js";
 import * as model from "../checklist-model.js";
-import { usedOn, optionsIn } from "../options-model.js";
+import { answeredByHeaders, usedOn, optionsIn } from "../options-model.js";
 import { canHaveGuidance, hasPlanterTechnology } from "../equipment-model.js";
 import { canEditSetup, canEditCustom } from "../people-model.js";
 
@@ -741,7 +741,7 @@ export function mountChecklist(root, { profile }) {
       if (!answers.length) return "";
       return `
         <div class="choices">
-          <span class="choices-title">${escape(question.label)}: only these answers (unanswered machines keep the check)</span>
+          <span class="choices-title">${escape(question.label)}: only these answers (${answeredByHeaders(question.value) ? "from the headers inspected; with none attached, the check stays" : "unanswered machines keep the check"})</span>
           ${answers.map((answer) => `
             <label class="check"><input type="checkbox" data-field="applies.answers" data-question="${escape(question.value)}" data-value="${escape(answer.value)}"${attr("checked", picked.has(answer.value))}${disabledUnless(canEditAll())}> ${escape(answer.label)}</label>`).join("")}
         </div>`;

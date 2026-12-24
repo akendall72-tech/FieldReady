@@ -10,7 +10,7 @@
 // defaults onto machines and keeps untouched copies in step (migration 20261205110000; its
 // private.check_maintenance_default is `defaultProblem` in options-model.js).
 
-import { optionsIn, usedOn, newValue, numberSetting, defaultProblem } from "./options-model.js";
+import { answeredByHeaders, optionsIn, usedOn, newValue, numberSetting, defaultProblem } from "./options-model.js";
 import { UNIT_WORDS, formatMeterNumber } from "./equipment-model.js";
 
 export const LIST = "maintenance_default";
@@ -32,10 +32,10 @@ export function types(rows) {
 /** The service meters read on a type, in order. */
 export const metersFor = (rows, type) => optionsIn(rows, "service_meter").filter((row) => active(row) && usedOn(row).includes(type));
 
-/** The questions asked about a type of machine, each with its answers. */
+/** The questions asked about a type of machine, each with its answers (not those its headers answer: no machine stores them). */
 export function questionsFor(rows, type) {
   return optionsIn(rows, "machine_question")
-    .filter((row) => active(row) && usedOn(row).includes(type))
+    .filter((row) => active(row) && usedOn(row).includes(type) && !answeredByHeaders(row.value))
     .map((question) => ({
       value: question.value,
       label: question.label,

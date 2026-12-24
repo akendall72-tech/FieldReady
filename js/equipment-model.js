@@ -4,7 +4,10 @@
 // rules (core schema plus migrations/…_equipment_on_website.sql), which have the final say.
 
 import { isEmail } from "./people-model.js";
-import { optionsIn, usedOn } from "./options-model.js";
+import { answeredByHeaders, optionsIn, usedOn } from "./options-model.js";
+
+/** The equipment type of a header (the app's KnownOption.header). */
+export const HEADER = "header";
 
 export const FEATURE_STATES = [
   { value: "installed", label: "Installed" },
@@ -97,6 +100,7 @@ export function cleanCustomer(customer) {
   };
 }
 
+/** A machine as saved. `attached_to` (the machine a header is on) goes along only for a header. */
 export function cleanMachine(machine, rows = []) {
   const year = String(machine.model_year ?? "").trim();
   const type = machine.equipment_type || "tractor";
@@ -114,16 +118,18 @@ export function cleanMachine(machine, rows = []) {
     steering: machine.steering || "unknown",
     correction: machine.correction || "unknown",
     details: cleanAnswers(rows, type, machine.details),
+    attached_to: type === HEADER ? machine.attached_to || null : null,
   };
 }
 
 /**
  * A machine's answers as saved: answered questions only, dropping answers to questions that only
- * other equipment types ask (a question this page doesn't know is kept). Typed answers are tidied.
+ * other equipment types ask (a question this page doesn't know is kept) and to those the headers
+ * attached answer now. Typed answers are tidied.
  */
 export function cleanAnswers(rows, type, details) {
   return Object.fromEntries(Object.entries(details ?? {}).filter(([question, answer]) => {
-    if (!question || !String(answer ?? "").trim()) return false;
+    if (!question || !String(answer ?? "").trim() || answeredByHeaders(question)) return false;
     const known = rows.find((row) => row.list === "machine_question" && row.value === question);
     return !known || usedOn(known).includes(type);
   }).map(([question, answer]) => [question,
@@ -167,15 +173,69 @@ export function hasPlanterTechnology(rows, type) {
   return typeof row?.details?.planter === "boolean" ? row.details.planter : type === "planter";
 }
 
-/** The questions asked about a machine of this type, in order (plus `answered` ones that are hidden). */
+/** The questions asked about a machine of this type, in order (plus `answered` ones that are hidden; never those the headers answer). */
 export const questionsFor = (rows, type, answered = []) => {
-  const shown = choices(rows, "machine_question", { equipmentType: type });
+  const shown = choices(rows, "machine_question", { equipmentType: type }).filter((row) => !answeredByHeaders(row.value));
   for (const value of answered) {
     const row = rows.find((r) => r.list === "machine_question" && r.value === value);
-    if (row && !shown.includes(row) && usedOn(row).includes(type)) shown.push(row);
+    if (row && !answeredByHeaders(value) && !shown.includes(row) && usedOn(row).includes(type)) shown.push(row);
   }
   return shown;
 };
+
+// ---------------------------------------------------------------- headers (2026-12-24)
+// A combine's, windrower's, or forage harvester's header is a machine of its own (equipment type
+// "header") with its own model, serial number, width, and options, on one machine at a time
+// (machines.attached_to). Which types take one is their Uses headers setting. Mirrors the app
+// (Engine/Headers.swift); the database takes a header off a machine it can't be on
+// (migrations/20261224100000_headers.sql). Inspections choose the headers they cover in the app.
+
+export const isHeader = (machine) => machine?.equipment_type === HEADER;
+
+/** Whether headers attach to machines of this type. A header never takes one. */
+export const usesHeaders = (rows, type) =>
+  type !== HEADER && rows.find((r) => r.list === "equipment_type" && r.value === type)?.details?.usesHeaders === true;
+
+const byName = (a, b) => machineName(a).localeCompare(machineName(b))
+  || String(a.serial_number ?? "").localeCompare(String(b.serial_number ?? "")) || String(a.id).localeCompare(String(b.id));
+
+/** The headers on a machine, by name (archived ones aren't used anymore). */
+export const attachedHeaders = (machines, machine) =>
+  machines.filter((m) => isHeader(m) && m.attached_to === machine?.id && !m.archived_at).sort(byName);
+
+/** The customer's headers that could go on this machine: those not on it already, unattached ones first. */
+export const attachableHeaders = (machines, machine) => machines
+  .filter((m) => isHeader(m) && m.customer_id === machine?.customer_id && m.attached_to !== machine.id && !m.archived_at)
+  .sort((a, b) => Boolean(a.attached_to) - Boolean(b.attached_to) || byName(a, b));
+
+/** The customer's machines a header can go on, plus the one it's on now. */
+export const attachTargets = (rows, machines, header) => machines
+  .filter((m) => !isHeader(m) && m.id !== header.id && m.customer_id === header.customer_id
+    && (m.id === header.attached_to || (usesHeaders(rows, m.equipment_type ?? "tractor") && !m.archived_at)))
+  .sort(byName);
+
+/** A header's answers shown wherever it's named in a line, in this order (the app's HeaderRules.summaryQuestions). */
+const SUMMARY_QUESTIONS = ["headerType", "headerWidth", "headerRows"];
+
+/** A header in a few words, "Corn head · 12 rows"; "" when nothing is answered. */
+export const headerSummary = (rows, header) => SUMMARY_QUESTIONS
+  .filter((question) => header?.details?.[question])
+  .map((question) => answerLabel(rows, question, header.details[question])).join(" · ");
+
+/** Where a header is, "On Gleaner S98", or "" when it isn't on a machine. */
+export function attachedWords(machines, header) {
+  if (!isHeader(header) || !header.attached_to) return "";
+  const machine = machines.find((m) => m.id === header.attached_to);
+  return `On ${machine ? machineName(machine) : "a machine at another store"}`;
+}
+
+/** Machines in the order lists show them: by name, each header right after the machine it's on. */
+export function inListOrder(machines) {
+  const shown = new Set(machines.map((m) => m.id));
+  const under = (m) => isHeader(m) && shown.has(m.attached_to);
+  return machines.filter((m) => !under(m)).sort(byName)
+    .flatMap((m) => [m, ...machines.filter((h) => under(h) && h.attached_to === m.id).sort(byName)]);
+}
 
 // ---------------------------------------------------------------- service meters (SMU, 2026-12-04)
 // Mirrors the app's MeterEntry, MeterReading, and MeterFormat (Engine/ServiceMeters.swift). A machine's
@@ -251,6 +311,10 @@ export function answerChoices(rows, question, current = null) {
   }
   return shown;
 }
+
+/** An answer as people read it: its label, or the text itself when it was typed in. */
+export const answerLabel = (rows, question, answer) =>
+  optionsIn(rows, "machine_answer", question).find((row) => row.value === answer)?.label ?? answer;
 
 /** Whether a guidance system is factory-integrated (its software and steering are built in). */
 export const isFactoryIntegrated = (rows, system) =>

@@ -7,7 +7,7 @@
 
 import {
   LISTS, SYMBOLS, optionsIn, canHide, newValue, newOption, moveOption, problems, baseline, changes, hasUsedOn, usedOn, usedWith, shownSymbol,
-  listInfo, MACHINE_LISTS, numberSetting, defaultProblem,
+  listInfo, MACHINE_LISTS, numberSetting, defaultProblem, answeredByHeaders,
 } from "../js/options-model.js";
 
 let passed = 0;
@@ -75,8 +75,8 @@ const sample = () => [
 {
   check("features and component types say what they're used on", hasUsedOn("feature") && hasUsedOn("component_kind") && !hasUsedOn("steering"));
   check("options saved before planters are tractor options", usedOn(row("feature", "isobus", "ISOBUS", 0)).join() === "tractor");
-  check("equipment types can be added, with their guidance and planter settings", LISTS.find((list) => list.id === "equipment_type").canAdd !== false
-    && LISTS.find((list) => list.id === "equipment_type").settings.map((setting) => setting.key).join() === "symbol,guidance,planter");
+  check("equipment types can be added, with their guidance, planter, and headers settings", LISTS.find((list) => list.id === "equipment_type").canAdd !== false
+    && LISTS.find((list) => list.id === "equipment_type").settings.map((setting) => setting.key).join() === "symbol,guidance,planter,usesHeaders");
   check("machine questions say which types ask them, and answers sit under their question",
     hasUsedOn("machine_question") && LISTS.find((list) => list.id === "machine_answer").parentList === "machine_question");
   check("a machine question can take typed answers, off until someone turns it on",
@@ -192,6 +192,9 @@ if (seedPath) {
   check("…nor unreadable answers", problems([row({ months: 3, answers: { drive: "twoTrack" } })]).length === 1
     && problems([row({ months: 3, answers: ["twoTrack"] })]).length === 1 && problems([row({ months: 3, answers: { drive: [""] } })]).length === 1);
   check("the same rules as the server's", defaultProblem({ months: 6 }) === null && defaultProblem({ meter: "bad meter", months: 6 }) !== null);
+  check("Header stays a type, and takes no headers itself", !canHide({ list: "equipment_type", value: "header" })
+    && listInfo("equipment_type").settings.find((s) => s.key === "usesHeaders").except.includes("header"));
+  check("the three header questions are answered by the headers", ["combineHeader", "windrowerHeader", "forageHeader"].every(answeredByHeaders) && !answeredByHeaders("headerType"));
   check("Weekly check stays an inspection type", listInfo("inspection_type").fixed.includes("weekly"));
 }
 

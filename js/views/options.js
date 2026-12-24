@@ -174,7 +174,7 @@ export function mountOptions(root, { profile }) {
     const key = escape(keyOf(row));
     const canHide = model.canHide(row);
     const disabled = attr("disabled", !canEdit);
-    const settings = (info().settings ?? []).map((setting) => settingInput(row, setting)).join("");
+    const settings = (info().settings ?? []).filter((setting) => !setting.except?.includes(row.value)).map((setting) => settingInput(row, setting)).join("");
     const manual = row.details?.manual ? `Cites ${escape(row.details.manual)}${row.details.page ? `, p. ${escape(row.details.page)}` : ""}. ` : "";
     return `
       <li class="option${row.active ? "" : " hidden-option"}" data-row="${key}">
@@ -187,6 +187,7 @@ export function mountOptions(root, { profile }) {
               ${row.id ? "" : `<button class="danger" data-action="remove" data-key="${key}">Remove</button>`}
             </span>` : ""}
         </div>
+        ${row.list === "machine_question" && model.answeredByHeaders(row.value) ? '<p class="hint">Not asked anymore: the headers attached to the machine answer it. Checklist checks that depend on it keep working.</p>' : ""}
         ${settings ? `<div class="option-settings">${settings}</div>` : ""}
         <div class="option-foot">
           <label class="check"><input type="checkbox" data-field="active" data-key="${key}"${attr("checked", row.active)}${attr("disabled", !canEdit || (!canHide && row.active))}> Offered in the app</label>

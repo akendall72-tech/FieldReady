@@ -34,8 +34,9 @@ export const LISTS = [
       { key: "symbol", type: "symbol", label: "Icon" },
       { key: "guidance", type: "bool", label: "Can have guidance: asks the guidance questions and offers Guidance inspections" },
       { key: "planter", type: "bool", label: "Precision Planting technology: records planter products and offers Planter inspections" },
+      { key: "usesHeaders", type: "bool", label: "Uses headers: headers can be attached to it and picked for its inspections", except: ["header"] },
     ],
-    fixed: ["tractor", "planter"],
+    fixed: ["tractor", "planter", "header"],
   },
   {
     id: "machine_question",
@@ -205,8 +206,16 @@ export const SYMBOLS = [
   { value: "square.3.layers.3d.down.right", label: "Layers" },
   { value: "arrow.up.and.down.square", label: "Lift" },
   { value: "truck.box", label: "Truck" },
+  { value: "rectangle.split.3x1", label: "Header" },
   { value: "wrench.and.screwdriver", label: "Tools" },
 ];
+
+/**
+ * Questions nobody is asked anymore (2026-12-24): the headers attached to the machine answer them (the
+ * app's HeaderRules.answeredQuestions), so checklist checks that depend on them keep working.
+ */
+const HEADER_ANSWERED = ["combineHeader", "windrowerHeader", "forageHeader"];
+export const answeredByHeaders = (question) => HEADER_ANSWERED.includes(question);
 
 export const listInfo = (id) => LISTS.find((list) => list.id === id);
 
