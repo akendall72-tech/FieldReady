@@ -464,3 +464,25 @@ export function findCustomers(customers, machines, { search = "", store = "", ar
     })
     .sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/**
+ * Which customers show their machines and logins on the Customers & machines page: each is one line
+ * until it's opened. While searching, the customers found are open; closing one lasts until the search
+ * changes, and what was open before comes back when it's cleared. The app's Equipment list works the
+ * same way (Engine/OpenCustomers.swift): change the two together.
+ */
+export function openCustomers() {
+  const opened = new Set();
+  let closedInSearch = new Set();
+  return {
+    isOpen: (id, searching) => (searching ? !closedInSearch.has(id) : opened.has(id)),
+    set(id, open, searching) {
+      if (searching) {
+        if (open) closedInSearch.delete(id);
+        else closedInSearch.add(id);
+      } else if (open) opened.add(id);
+      else opened.delete(id);
+    },
+    searchChanged() { closedInSearch = new Set(); },
+  };
+}

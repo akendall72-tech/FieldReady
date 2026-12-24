@@ -29,6 +29,8 @@ export function mountCustomers(root, { profile }) {
     search: "",
     store: "",
     archived: false,
+    /** Which customers show their machines and logins; the rest are one line each. */
+    open: model.openCustomers(),
     /** The customer being edited ("new" for one being added), and its details so far. */
     editing: null,
     draft: null,
@@ -45,6 +47,9 @@ export function mountCustomers(root, { profile }) {
   const storeName = (id) => state.stores.find((store) => store.id === id)?.name ?? "Unknown store";
   const customerFor = (id) => state.customers.find((customer) => customer.id === id);
   const machinesOf = (customer) => state.machines.filter((machine) => machine.customer_id === customer.id);
+  const isSearching = () => state.search.trim() !== "";
+  const isOpen = (customer) => state.open.isOpen(customer.id, isSearching());
+  const shownCustomers = () => model.findCustomers(state.customers, state.machines, { search: state.search, store: state.store, archived: state.archived });
   const typeLabel = (type) => model.labelFor(state.options, "equipment_type", type ?? "tractor");
 
   // ---------------------------------------------------------------- loading
@@ -119,11 +124,33 @@ export function mountCustomers(root, { profile }) {
 
 
   function customerList() {
-    const shown = model.findCustomers(state.customers, state.machines, { search: state.search, store: state.store, archived: state.archived });
+    const shown = shownCustomers();
     if (shown.length === 0) {
       return `<p class="hint">${state.customers.length ? "No customers match." : "No customers yet. Add one here or in the app."}</p>`;
     }
-    return `<ol class="customer-list">${shown.map(customerRow).join("")}</ol>`;
+    return `
+      <div class="customer-list-head">
+        <span class="hint">${shown.length === 1 ? "1 customer" : `${shown.length} customers`}</span>
+        ${shown.length > 1 ? `<button class="link" data-action="toggle-all-customers">${toggleAllLabel(shown)}</button>` : ""}
+      </div>
+      <ol class="customer-list">${shown.map(customerRow).join("")}</ol>`;
+  }
+
+  const allOpen = (customers) => customers.every(isOpen);
+  const toggleAllLabel = (customers) => (allOpen(customers) ? "Close All" : "Open All");
+
+  /** Opens or closes customers where they stand, so nothing being typed is redrawn. */
+  function setOpen(customers, open) {
+    const items = new Map([...root.querySelectorAll("[data-customer]")].map((item) => [item.dataset.customer, item]));
+    for (const customer of customers) {
+      state.open.set(customer.id, open, isSearching());
+      const item = items.get(customer.id);
+      item?.querySelector(".customer-toggle")?.setAttribute("aria-expanded", String(open));
+      const body = item?.querySelector(".customer-body");
+      if (body) body.hidden = !open;
+    }
+    const all = root.querySelector('[data-action="toggle-all-customers"]');
+    if (all) all.textContent = toggleAllLabel(shownCustomers());
   }
 
   function customerRow(customer) {
@@ -134,22 +161,32 @@ export function mountCustomers(root, { profile }) {
     const shown = model.inListOrder(theirs.filter((machine) => state.archived || !machine.archived_at));
     const hidden = theirs.length - shown.length;
     const details = [storeName(customer.location_id), customer.phone, customer.email].filter(Boolean);
+    const open = isOpen(customer);
+    // What a closed customer would otherwise hide.
+    const changed = shown.some((machine) => machine.customer_changed);
+    const loginCount = isManager ? logins.loginsFor(customer, state.people).length : 0;
+    const counts = [
+      shown.length ? `${shown.length} ${shown.length === 1 ? "machine" : "machines"}` : hidden ? "Every machine archived" : "No machines yet",
+      loginCount ? `${loginCount} app ${loginCount === 1 ? "login" : "logins"}` : "",
+    ].filter(Boolean).join(" · ");
     return `
-      <li class="customer${customer.archived_at ? " archived" : ""}">
+      <li class="customer${customer.archived_at ? " archived" : ""}" data-customer="${id}">
         ${state.editing === customer.id ? customerForm(customer) : `
           <div class="customer-head">
-            <div class="person-main">
-              <span><strong>${escape(customer.name)}</strong>${customer.archived_at ? ' <span class="tag">Archived</span>' : ""}</span>
+            <button class="customer-toggle" data-action="toggle-customer" data-id="${id}" aria-expanded="${open}" aria-controls="customer-${id}">
+              <span><strong>${escape(customer.name)}</strong> <span class="customer-count">${counts}</span>${customer.archived_at ? ' <span class="tag">Archived</span>' : ""}${changed ? ' <span class="tag tag-customer">Changed by the customer</span>' : ""}</span>
               <span class="hint">${details.map(escape).join(" · ")}</span>
-            </div>
+            </button>
             <span class="tools">
               ${edit ? `<button class="link" data-action="edit-customer" data-id="${id}"${attr("disabled", state.busy || state.editing)}>Edit</button>` : ""}
               ${edit && !customer.archived_at ? `<button class="secondary" data-action="add-machine" data-id="${id}"${attr("disabled", state.busy)}>Add Machine</button>` : ""}
             </span>
           </div>`}
+        <div class="customer-body" id="customer-${id}"${attr("hidden", !open)}>
         ${shown.length ? `<ul class="machine-list">${shown.map(machineRow).join("")}</ul>` : (hidden ? "" : '<p class="hint">No machines yet.</p>')}
         ${hidden ? `<p class="hint">${hidden} archived ${hidden === 1 ? "machine" : "machines"} not shown. Check Show archived to see ${hidden === 1 ? "it" : "them"}.</p>` : ""}
         ${isManager ? loginSection(customer, manageLogins) : ""}
+        </div>
       </li>`;
   }
 
@@ -317,7 +354,9 @@ export function mountCustomers(root, { profile }) {
     const element = event.target;
     switch (element.dataset.field) {
       case "search":
+        if (state.search === element.value) return;
         state.search = element.value;
+        state.open.searchChanged();
         return refreshList();
       case "store":
         state.store = element.value;
@@ -366,7 +405,15 @@ export function mountCustomers(root, { profile }) {
         return render();
       case "archive-customer": return archiveCustomer(customer);
       case "delete-customer": return deleteCustomer(customer);
-      case "add-machine": return openMachine(null, customer.id);
+      case "toggle-customer": return setOpen([customer], !isOpen(customer));
+      case "toggle-all-customers": {
+        const shown = shownCustomers();
+        return setOpen(shown, !allOpen(shown));
+      }
+      case "add-machine":
+        // Open when they come back, so the new machine is in sight.
+        state.open.set(customer.id, true, isSearching());
+        return openMachine(null, customer.id);
       case "open-machine": return openMachine(element.dataset.id);
       case "add-login":
         state.adding = customer.id;

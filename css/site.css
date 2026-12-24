@@ -186,17 +186,18 @@ legend { font-weight: 700; padding: 0 6px; }
 .option.hidden-option .option-title, .option.hidden-option .option-name input { color: var(--text-secondary); text-decoration: line-through; }
 .option-head { display: flex; gap: 12px; align-items: center; }
 .option-head .tools { flex-shrink: 0; }
-/* The closed option: one line, opened by clicking it. */
-button.option-toggle {
+/* A closed option or customer: one line, opened by clicking it. */
+button.option-toggle, button.customer-toggle {
   flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; position: relative;
   background: none; color: var(--text); text-align: left; padding: 7px 8px 7px 26px;
 }
-button.option-toggle::before {
+button.customer-toggle { flex-direction: column; flex-wrap: nowrap; align-items: stretch; }
+button.option-toggle::before, button.customer-toggle::before {
   content: ""; position: absolute; left: 9px; top: 0.95em; width: 7px; height: 7px;
   border-right: 2px solid var(--text-secondary); border-bottom: 2px solid var(--text-secondary); transform: rotate(-45deg);
 }
-button.option-toggle[aria-expanded="true"]::before { transform: rotate(45deg); }
-button.option-toggle:hover { background: var(--surface-tint); }
+button.option-toggle[aria-expanded="true"]::before, button.customer-toggle[aria-expanded="true"]::before { transform: rotate(45deg); }
+button.option-toggle:hover, button.customer-toggle:hover { background: var(--surface-tint); }
 .option-title { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
 .option-summary { color: var(--text-secondary); font-size: 0.85rem; }
 .option-body { padding: 0 8px 12px 26px; }
@@ -292,7 +293,12 @@ form.card .actions { display: flex; gap: 8px; margin-top: 12px; }
 .filters label:first-child { flex: 1; min-width: 200px; }
 .filters label.check { margin-bottom: 10px; }
 .customer-list, .login-list { list-style: none; margin: 8px 0 0; padding: 0; }
-.customer { border-top: 1px solid var(--hairline); padding: 12px 0; }
+.customer-list-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-top: 12px; }
+.customer-list-head .hint { margin: 0; }
+.customer { border-top: 1px solid var(--hairline); padding: 6px 0; }
+.customer-toggle .hint { margin: 0; overflow-wrap: anywhere; }
+.customer-count { color: var(--text-secondary); font-size: 0.85rem; margin-left: 6px; }
+.customer-body { padding: 0 0 10px 26px; }
 .customer:first-child { border-top: none; }
 .customer-head { display: flex; gap: 12px; justify-content: space-between; align-items: flex-start; }
 .login { display: flex; flex-wrap: wrap; gap: 4px 12px; justify-content: space-between; align-items: center; padding: 6px 0 6px 14px; border-left: 3px solid var(--surface-tint); margin-top: 6px; }
@@ -388,7 +394,10 @@ ul.header-list { list-style: none; margin: 8px 0 0; padding: 0; }
 
 @media (max-width: 860px) {
   .person, .store, .contact-row { grid-template-columns: 1fr; }
-  .customer-head { flex-direction: column; }
+  .customer-head { flex-direction: column; align-items: stretch; gap: 6px; }
+  /* Edit and Add Machine take a line of their own here, so a closed customer leaves them out. */
+  .customer-toggle[aria-expanded="false"] + .tools { display: none; }
+  .customer-toggle + .tools { padding-left: 20px; }
   .option-settings { grid-template-columns: 1fr; }
   .editor { grid-template-columns: 1fr; }
   .outline { position: static; max-height: none; }

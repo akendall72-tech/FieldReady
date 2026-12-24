@@ -6,7 +6,7 @@
 import {
   canEdit, canManage, customerOwns, storesFor, canDeleteMachine, canDeleteCustomer, historyWords, customerProblems, machineProblems, cleanMachine,
   isFactoryIntegrated, steeringFor, choices, hasCorrectionLevel, serviceGroups, featureChanges, featureStates, machineName,
-  findCustomers, canHaveGuidance, hasPlanterTechnology, questionsFor, answerChoices, cleanAnswers, allowsTyped, isTypedAnswer, typedAnswer, TYPED_ANSWER_LIMIT,
+  findCustomers, openCustomers, canHaveGuidance, hasPlanterTechnology, questionsFor, answerChoices, cleanAnswers, allowsTyped, isTypedAnswer, typedAnswer, TYPED_ANSWER_LIMIT,
   softwareFits, softwareFor, softwareAfterSystemChange,
   tiesSubscriptionsToReceivers, isReceiver, receiverSummary, receiverMoveTargets, subscriptionProblems, moveQuestion,
   metersFor, meterUnit, meterNumber, formatReading, meterProblem, meterReadingFrom, withReading,
@@ -170,6 +170,20 @@ const fleet = [{ customer_id: "a", manufacturer: "Kinze", model_name: "3660", se
 check("search finds a customer by their machine's serial", findCustomers(customers, fleet, { search: "k-16" }).map((c) => c.id).join() === "a");
 check("archived customers are hidden unless asked", findCustomers(customers, fleet).length === 1 && findCustomers(customers, fleet, { archived: true }).length === 2);
 check("a store filter keeps that store's customers", findCustomers(customers, fleet, { store: "south", archived: true }).map((c) => c.id).join() === "b");
+{
+  const open = openCustomers();
+  check("customers start closed", !open.isOpen("a", false));
+  open.set("b", true, false);
+  check("one opens on its own", open.isOpen("b", false) && !open.isOpen("a", false));
+  check("a search opens what it finds", open.isOpen("a", true) && open.isOpen("b", true));
+  open.set("b", false, true);
+  check("one can be closed while searching", !open.isOpen("b", true) && open.isOpen("a", true));
+  check("…and clearing the search leaves the list as it was", open.isOpen("b", false) && !open.isOpen("a", false));
+  open.searchChanged();
+  check("another search opens it again", open.isOpen("b", true));
+  open.set("b", false, false);
+  check("a customer closes again", !open.isOpen("b", false));
+}
 
 // GNSS receivers and subscriptions (the app's Machine.tiesSubscriptionsToReceivers and receiverMoveTargets)
 const receiverRows = [...rows,
