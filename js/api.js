@@ -44,7 +44,7 @@ export async function signOut() {
 export async function loadProfile(userId) {
   return unwrap(await supabase
     .from("profiles")
-    .select("id, full_name, email, role, active, location_id, organization_id, customer_id, must_change_password, can_manage_promotions, can_edit_setup, can_manage_leads, can_edit_custom, organizations(name), locations(name), customers!profiles_customer_fkey(name, location_id)")
+    .select("id, full_name, email, role, active, location_id, organization_id, customer_id, must_change_password, can_manage_promotions, can_edit_setup, can_manage_leads, can_edit_custom, organizations(name, kind), locations(name), customers!profiles_customer_fkey(name, location_id)")
     .eq("id", userId)
     .maybeSingle());
 }
@@ -281,15 +281,16 @@ export async function cancelInvitation(email) {
   unwrap(await supabase.from("invitations").delete().eq("email", email));
 }
 
-export async function addStore(organizationId, name) {
+/** Stores, which a farm calls locations (`word`, for what's said when the name is taken). */
+export async function addStore(organizationId, name, word = "store") {
   const { error } = await supabase.from("locations").insert({ organization_id: organizationId, name: name.trim() });
-  if (error?.code === "23505") throw new Error(`There's already a store called “${name.trim()}”.`);
+  if (error?.code === "23505") throw new Error(`There's already a ${word} called “${name.trim()}”.`);
   if (error) throw error;
 }
 
-export async function saveStore(store, changes) {
+export async function saveStore(store, changes, word = "store") {
   const { error } = await supabase.from("locations").update(changes).eq("id", store.id);
-  if (error?.code === "23505") throw new Error(`There's already a store called “${changes.name}”.`);
+  if (error?.code === "23505") throw new Error(`There's already a ${word} called “${changes.name}”.`);
   if (error) throw error;
 }
 
@@ -367,7 +368,7 @@ export async function saveCustomerInspections(organizationId, on) {
 }
 
 /** The people server function this website expects: its VERSION (supabase/functions/people/index.ts). */
-export const EXPECTED_FUNCTION_VERSION = "2026-12-24";
+export const EXPECTED_FUNCTION_VERSION = "2026-12-25";
 
 /** The deployed people function's version, or null when it predates the version check. */
 export async function functionVersion() {
@@ -768,12 +769,12 @@ export async function moveComponent(id, machineId) {
   if (rows.length === 0) throw new Error("The receiver wasn't moved. Your access may not allow it.");
 }
 
-/** A customer's machines (to move a receiver or attach a header between), oldest first. */
+/** A customer's machines, or with null a farm's own (to move a receiver or attach a header between), oldest first. */
 export async function loadCustomerMachines(customerId) {
-  return loadAll(() => supabase
+  const theirs = (query) => (customerId === null ? query.is("customer_id", null) : query.eq("customer_id", customerId));
+  return loadAll(() => theirs(supabase
     .from("machines")
-    .select("id, customer_id, location_id, manufacturer, model_name, model_year, serial_number, equipment_type, guidance_system, details, attached_to, archived_at")
-    .eq("customer_id", customerId)
+    .select("id, customer_id, location_id, manufacturer, model_name, model_year, serial_number, equipment_type, guidance_system, details, attached_to, archived_at"))
     .order("created_at", { ascending: true })
     .order("id", { ascending: true }));
 }

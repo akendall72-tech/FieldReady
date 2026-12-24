@@ -1,4 +1,4 @@
-// The Customers & machines page: the customers this person may see, each with their machines and
+// A dealer's Customers & machines page (a farm has Machines instead, views/locations.js): the customers this person may see, each with their machines and
 // (for owners and admins) the logins that let them see their equipment in the Field Status app.
 //
 // Everyone on staff adds and edits customers and machines at their own store (owners at every
@@ -13,6 +13,7 @@ import { inviteResult, inviteNotice } from "../invite-model.js";
 import { inviteCard, copyLink } from "../invite-card.js";
 import * as logins from "../customers-model.js";
 import * as model from "../equipment-model.js";
+import { machineRow } from "./machine-row.js";
 import { mountMachine } from "./machine.js";
 
 export function mountCustomers(root, { profile }) {
@@ -50,7 +51,7 @@ export function mountCustomers(root, { profile }) {
   const isSearching = () => state.search.trim() !== "";
   const isOpen = (customer) => state.open.isOpen(customer.id, isSearching());
   const shownCustomers = () => model.findCustomers(state.customers, state.machines, { search: state.search, store: state.store, archived: state.archived });
-  const typeLabel = (type) => model.labelFor(state.options, "equipment_type", type ?? "tractor");
+  const rowContext = () => ({ machines: state.machines, options: state.options, viewer, storeName, busy: state.busy });
 
   // ---------------------------------------------------------------- loading
 
@@ -183,33 +184,10 @@ export function mountCustomers(root, { profile }) {
             </span>
           </div>`}
         <div class="customer-body" id="customer-${id}"${attr("hidden", !open)}>
-        ${shown.length ? `<ul class="machine-list">${shown.map(machineRow).join("")}</ul>` : (hidden ? "" : '<p class="hint">No machines yet.</p>')}
+        ${shown.length ? `<ul class="machine-list">${shown.map((machine) => machineRow(machine, rowContext())).join("")}</ul>` : (hidden ? "" : '<p class="hint">No machines yet.</p>')}
         ${hidden ? `<p class="hint">${hidden} archived ${hidden === 1 ? "machine" : "machines"} not shown. Check Show archived to see ${hidden === 1 ? "it" : "them"}.</p>` : ""}
         ${isManager ? loginSection(customer, manageLogins) : ""}
         </div>
-      </li>`;
-  }
-
-  function machineRow(machine) {
-    const type = machine.equipment_type ?? "tractor";
-    const details = [
-      model.isHeader(machine) ? model.attachedWords(state.machines, machine) : "",
-      model.isHeader(machine) ? model.headerSummary(state.options, machine) : "",
-      machine.serial_number ? `Serial ${machine.serial_number}` : "",
-      machine.model_year ?? "",
-      model.historyWords(machine, "finalized"),
-      model.canEdit(viewer, machine.location_id) ? "" : `At ${storeName(machine.location_id)}`,
-    ].filter(Boolean);
-    return `
-      <li>
-        <button class="machine${machine.archived_at ? " archived" : ""}" data-action="open-machine" data-id="${escape(machine.id)}"${attr("disabled", state.busy)}>
-          <span class="type-tag type-${escape(type)}">${escape(typeLabel(type))}</span>
-          <span class="machine-text">
-            <strong>${escape(model.machineName(machine))}</strong>${machine.archived_at ? ' <span class="tag">Archived</span>' : ""}${machine.customer_changed ? ' <span class="tag tag-customer">Changed by the customer</span>' : ""}
-            <span class="hint">${details.map(escape).join(" · ")}</span>
-          </span>
-          <span class="chevron" aria-hidden="true">›</span>
-        </button>
       </li>`;
   }
 

@@ -20,6 +20,7 @@ import * as model from "../checklist-model.js";
 import { answeredByHeaders, usedOn, optionsIn } from "../options-model.js";
 import { canHaveGuidance, hasPlanterTechnology } from "../equipment-model.js";
 import { canEditSetup, canEditCustom } from "../people-model.js";
+import { isFarmStaff } from "../organization-model.js";
 
 /** The usual Precision Planting and Weekly check forms, opened first on their tabs. */
 const PREFERRED = { planter: "preseason-planter", weekly: "weekly-check" };
@@ -28,6 +29,8 @@ const SAVE_DELAY = 700;
 
 export function mountChecklist(root, { profile }) {
   const isOwner = profile.role === "owner";
+  /** A farm has no customers to show an inspection to, or to do one. */
+  const isFarm = isFarmStaff(profile);
   const isAdmin = profile.role === "admin";
   /** Owners, and staff an owner lets edit forms and options. */
   const isEditor = canEditSetup(profile);
@@ -226,7 +229,7 @@ export function mountChecklist(root, { profile }) {
 
   /** Owners: the organization's switch for customer logins doing inspections in the app. */
   function customerSwitch() {
-    if (!isOwner || state.customerInspections === null || isCustom()) return "";
+    if (!isOwner || isFarm || state.customerInspections === null || isCustom()) return "";
     return `
       <div class="card customer-switch">
         <label class="check"><input type="checkbox" data-field="customer-inspections"${state.customerInspections ? " checked" : ""}>
@@ -389,7 +392,7 @@ export function mountChecklist(root, { profile }) {
             ${all.map((entry) => `<option value="${escape(entry.key)}"${attr("selected", entry.key === chosen?.key)}>${escape(label(entry))}</option>`).join("")}
           </select>
         </label>
-        <p class="hint">${escape(model.KINDS.find((kind) => kind.value === state.kind).about)}</p>
+        <p class="hint">${escape(model.kindAbout(state.kind, isFarm))}</p>
       </div>
       ${chosen?.key === "shared" ? `<p class="callout">Your organization still has one shared Guidance checklist. Ask Prime Theory Labs to run the guidance forms update, which gives each system its own form.</p>` : ""}`;
   }
@@ -442,7 +445,7 @@ export function mountChecklist(root, { profile }) {
       <div class="toolbar">
         <div>
           <h1>Custom checklists</h1>
-          <p class="meta">${escape(model.KINDS.find((kind) => kind.value === "custom").about)}</p>
+          <p class="meta">${escape(model.kindAbout("custom", isFarm))}</p>
         </div>
         ${canManage() ? `<div class="actions"><button class="primary" data-action="new-checklist"${attr("disabled", state.busy || state.creating)}>New Checklist</button></div>` : ""}
       </div>
@@ -466,7 +469,7 @@ export function mountChecklist(root, { profile }) {
       checklist.retired ? "Retired" : checklist.live ? "On phones" : "Not published yet",
       checklist.draft && checklist.live ? "Unpublished changes" : "",
       named.length ? named.map(typeLabel).join(", ") : "Any machine",
-      checklist.content?.customerVisible === true ? "Customers see finished inspections" : "Internal",
+      isFarm ? "" : checklist.content?.customerVisible === true ? "Customers see finished inspections" : "Internal",
       maker ? `Made by ${maker}` : "",
     ].filter(Boolean);
     const id = escape(checklist.id);
@@ -529,9 +532,9 @@ export function mountChecklist(root, { profile }) {
           ${equipmentTypes().filter((type) => type.active || named.has(type.value)).map((type) => `
             <label class="check"><input type="checkbox" data-field="checklist.equipment" data-value="${escape(type.value)}"${attr("checked", named.has(type.value))}${disabledUnless(all)}> ${escape(type.label)}</label>`).join("")}
         </div>
-        <label class="check"><input type="checkbox" data-field="checklist.customerVisible"${attr("checked", state.content.customerVisible === true)}${disabledUnless(all)}> Customers can see finished inspections</label>
+        ${isFarm ? "" : `<label class="check"><input type="checkbox" data-field="checklist.customerVisible"${attr("checked", state.content.customerVisible === true)}${disabledUnless(all)}> Customers can see finished inspections</label>
         <p class="hint">Off: inspections finished with this checklist are internal, for your staff only. Once you publish a change here,
-          it applies to every inspection done with this checklist, past ones too. Customers never see the checklist itself.</p>
+          it applies to every inspection done with this checklist, past ones too. Customers never see the checklist itself.</p>`}
       </div>`;
   }
 

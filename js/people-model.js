@@ -3,11 +3,19 @@
 // (supabase/migrations/…_people_and_stores.sql in FieldReadyApp), which have the final say:
 // the page only hides what someone can't do.
 
+import { isFarmStaff } from "./organization-model.js";
+
 export const ROLES = [
   { value: "owner", label: "Owner", about: "Everything, at every store" },
   { value: "admin", label: "Admin", about: "Their store and its people" },
   { value: "employee", label: "Employee", about: "Inspections at their store" },
 ];
+
+/** On a farm everyone reaches every location, so an admin's people are all its employees. */
+const FARM_ROLES_ABOUT = { owner: "Everything, and the farm's people and locations", admin: "Every machine, and the farm's employees", employee: "Machines and inspections at every location" };
+
+/** The roles with what each can do, in this organization's words. */
+export const rolesAbout = (farm) => (farm ? ROLES.map((r) => ({ ...r, about: FARM_ROLES_ABOUT[r.value] })) : ROLES);
 
 export const roleLabel = (role) => ROLES.find((r) => r.value === role)?.label ?? role;
 
@@ -56,8 +64,9 @@ export const canGiveCustom = (viewer, person) => canGiveSetup(viewer, person);
 /** Who may give or take away someone's lead manager box: the same rule as the forms and options one. */
 export const canGiveLeads = (viewer, person) => canGiveSetup(viewer, person);
 
-/** Whether this person sees the Promotions page: owners, promotions managers, and lead managers. */
-export const seesPromotions = (profile) =>
+/** Whether this person sees the Promotions page: owners, promotions managers, and lead managers. A farm has no customers to offer anything. */
+export const seesPromotions = (profile) => !isFarmStaff(profile) && worksOffers(profile);
+const worksOffers = (profile) =>
   profile?.role === "owner" || (profile?.role !== "customer" && (profile?.can_manage_promotions === true || profile?.can_manage_leads === true));
 
 /** Whether `person` is the organization's only active owner (who must stay one). */
@@ -66,8 +75,8 @@ export const isLastOwner = (person, people) =>
 
 /**
  * What `viewer` may change about `person`. Owners: everyone, but not their own access, and the last
- * owner stays an active owner. Admins: the employees at their own store (name, access, password),
- * and their own name and password.
+ * owner stays an active owner. Admins: the employees at their own store, or on a farm all of them
+ * (name, access, password), and their own name and password.
  */
 export function permissions(viewer, person, people = []) {
   return fromAgriBarn(person, rawPermissions(viewer, person, people));
@@ -82,7 +91,7 @@ function rawPermissions(viewer, person, people) {
   }
   if (viewer.role === "admin") {
     if (self) return { ...none, name: true, password: true };
-    if (person.role === "employee" && person.location_id === viewer.location_id) {
+    if (person.role === "employee" && (viewer.farm === true || person.location_id === viewer.location_id)) {
       return { ...none, name: true, access: true, password: true };
     }
   }
@@ -174,20 +183,22 @@ export const levelLabel = (level) => `Level ${levelInfo(level).level} (${levelIn
  * staff_limit, used }, or null before it's known): whether a new staff login fits, and a line for
  * People & stores.
  */
-export function staffRoom(allowance) {
+export function staffRoom(allowance, farm = false) {
   if (!allowance) return { full: false, over: false, line: "" };
   const { level, staff_limit: limit, used } = allowance;
   const name = `Level ${levelInfo(level).level}`;
+  // A farm has no customer logins to leave out.
+  const customers = farm ? "" : " Customer logins don't count.";
   if (limit === null || limit === undefined) {
-    return { full: false, over: false, line: `${used} staff logins in use. ${name} has no limit. Customer logins don't count.` };
+    return { full: false, over: false, line: `${used} staff logins in use. ${name} has no limit.${customers}` };
   }
   if (used > limit) {
     return { full: true, over: true, line: `${used} staff logins are on, more than ${name}'s ${limit}. Nobody loses access, but new staff logins wait until fewer than ${limit} are on. Turn off access for people who no longer need it, or contact Prime Theory Labs to move up a level.` };
   }
   if (used >= limit) {
-    return { full: true, over: false, line: `All ${limit} staff logins of ${name} are in use. To add someone, turn off access for someone who no longer needs it, or contact Prime Theory Labs to move up a level. Customer logins don't count.` };
+    return { full: true, over: false, line: `All ${limit} staff logins of ${name} are in use. To add someone, turn off access for someone who no longer needs it, or contact Prime Theory Labs to move up a level.${customers}` };
   }
-  return { full: false, over: false, line: `${used} of ${limit} staff logins in use (${name}). Customer logins don't count.` };
+  return { full: false, over: false, line: `${used} of ${limit} staff logins in use (${name}).${customers}` };
 }
 
 export const isEmail = (text) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(text ?? "").trim());
@@ -208,7 +219,7 @@ export function newPersonProblems(person, viewer, people = [], invitations = [],
   else if (people.some((p) => p.email === email)) found.push("Someone with that email is already on the list.");
   else if (invitations.some((i) => i.email === email)) found.push("That email is waiting for a login. Cancel it below first.");
   if (!rolesFor(viewer).includes(person.role)) found.push("Choose a role.");
-  if (person.role !== "owner" && !person.location_id) found.push("Choose a store.");
+  if (person.role !== "owner" && !person.location_id) found.push(viewer.farm ? "Choose a home location." : "Choose a store.");
   return found;
 }
 

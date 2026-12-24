@@ -68,7 +68,7 @@ export const LISTS = [
   {
     id: "maintenance_task",
     title: "Maintenance items",
-    about: "Offered when a farm or your staff add maintenance to a machine, for the equipment types each is used on. The items and intervals each type of machine starts with are set on the Maintenance page; each machine's can be changed from its operator's manual.",
+    about: "Offered when anyone adds maintenance to a machine, for the equipment types each is used on. The items and intervals each type of machine starts with are set on the Maintenance page; each machine's can be changed from its operator's manual.",
     settings: [{ key: "meter", type: "meter", label: "Follows" }, USED_ON],
     fixed: [],
   },

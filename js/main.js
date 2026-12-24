@@ -2,7 +2,9 @@
 // every page and open on the Dashboard; employees see Customers & machines for their store and their
 // own Custom checklists, plus Machine options, Maintenance, and Subscriptions when an owner lets them edit forms
 // and options. Promotions is for owners, promotions managers, and customer lead managers. Customer logins open on their Dashboard, with My equipment and Account.
-// Platform admins (public.platform_admins) also see Organizations, where new dealers are set up.
+// A farm with its own account (2026-12-25) has Machines, by location, instead of Customers & machines, and
+// People & locations; it has no Promotions.
+// Platform admins (public.platform_admins) also see Organizations, where new dealers and farms are set up.
 // Someone on a temporary password chooses their own first; someone with
 // two-step sign-in on enters their code before anything loads (the database shows them nothing
 // without it). Everyone on staff has an Account page to turn two-step sign-in on or off.
@@ -16,6 +18,8 @@ import { mountOptions } from "./views/options.js";
 import { mountMaintenance } from "./views/maintenance.js";
 import { mountPeople } from "./views/people.js";
 import { mountCustomers } from "./views/customers.js";
+import { mountLocations } from "./views/locations.js";
+import { isFarmStaff } from "./organization-model.js";
 import { mountOrganizations } from "./views/organizations.js";
 import { mountSubscriptions } from "./views/subscriptions.js";
 import { mountAccount } from "./views/account.js";
@@ -38,8 +42,9 @@ const PAGES = [
   { id: "subscriptions", label: "Subscriptions", mount: mountSubscriptions, roles: MANAGERS, also: canEditSetup },
   { id: "options", label: "Machine options", mount: mountOptions, roles: MANAGERS, also: canEditSetup },
   { id: "maintenance", label: "Maintenance", mount: mountMaintenance, roles: MANAGERS, also: canEditSetup },
-  { id: "people", label: "People & stores", mount: mountPeople, roles: MANAGERS },
-  { id: "customers", label: "Customers & machines", mount: mountCustomers, roles: STAFF },
+  { id: "people", label: "People & stores", farmLabel: "People & locations", mount: mountPeople, roles: MANAGERS },
+  { id: "customers", label: "Customers & machines", mount: mountCustomers, roles: STAFF, farm: false },
+  { id: "machines", label: "Machines", mount: mountLocations, roles: STAFF, farm: true },
   { id: "promotions", label: "Promotions", mount: mountPromotions, roles: ["owner"], also: seesPromotions },
   { id: "activity", label: "Activity", mount: mountActivity, roles: ["owner"] },
   { id: "organizations", label: "Organizations", mount: mountOrganizations, roles: STAFF, platformOnly: true },
@@ -48,15 +53,19 @@ const PAGES = [
 
 const ROLE_LABELS = { owner: "Owner", admin: "Admin", employee: "Employee", customer: "Customer" };
 
-/** The pages this person may open (`also`: staff an owner gave a permission: forms and options, promotions, leads). */
+/** The pages this person may open (`also`: staff an owner gave a permission: forms and options, promotions, leads; `farm`: only a farm's staff, or never them). */
 const pagesFor = (profile) => PAGES.filter((page) =>
   (page.roles.includes(profile?.role) || page.also?.(profile) === true)
-  && (!page.platformOnly || profile.isPlatformAdmin));
+  && (!page.platformOnly || profile.isPlatformAdmin)
+  && (page.farm === undefined || page.farm === isFarmStaff(profile))
+  && !(page.id === "promotions" && isFarmStaff(profile)));
 
-/** The page named in the address (#options) if this person may open it, or their first page (employees: customers). */
+const pageLabel = (page, profile) => (isFarmStaff(profile) && page.farmLabel) || page.label;
+
+/** The page named in the address (#options) if this person may open it, or their first page (employees: their machines). */
 function pageFromAddress(profile = current.profile) {
   const allowed = profile ? pagesFor(profile) : PAGES;
-  const first = profile?.role === "employee" ? allowed.find((page) => page.id === "customers") : allowed[0];
+  const first = profile?.role === "employee" ? allowed.find((page) => page.id === "customers" || page.id === "machines") : allowed[0];
   return allowed.find((page) => `#${page.id}` === location.hash)?.id ?? first?.id ?? "checklist";
 }
 
@@ -74,7 +83,7 @@ function renderSignIn(message = "") {
         <div class="hero">
           <p class="eyebrow">Field Status</p>
           <h1>Admin</h1>
-          <p>Dealer staff manage customers, machines, checklists, and options here; customers see their inspections and subscriptions and update their machines. Sign in with your Field Status email and password.</p>
+          <p>Dealers and farms manage their machines, people, checklists, and options here; dealers' customers see their inspections and subscriptions and update their machines. Sign in with your Field Status email and password.</p>
         </div>
         <form class="card" data-signin>
           <label>Email <input name="email" type="email" autocomplete="username" required></label>
@@ -84,7 +93,7 @@ function renderSignIn(message = "") {
           <p class="hint">Forgot your password or need an account? Ask your Field Status owner.</p>
           <div class="signin-agri-barn">
             <button class="secondary" type="button" data-agri-barn>Sign In with Agri-Barn</button>
-            <p class="hint">Your dealer uses Agri-Barn? It opens Field Status signed in as you, with no password here.</p>
+            <p class="hint">Work at a dealer that uses Agri-Barn? It opens Field Status signed in as you, with no password here.</p>
           </div>
           <p class="hint">New here? Read the <a class="guide-link" href="admin-guide.html" target="_blank" rel="noopener">Admin Website Guide</a>.</p>
         </form>
@@ -216,7 +225,7 @@ function renderShell() {
       </div>
     </header>
     <nav class="tabs" aria-label="Sections">
-      ${pages.map((page) => `<a href="#${page.id}" class="tab${current.page === page.id ? " active" : ""}"${current.page === page.id ? ' aria-current="page"' : ""}>${page.label}</a>`).join("")}
+      ${pages.map((page) => `<a href="#${page.id}" class="tab${current.page === page.id ? " active" : ""}"${current.page === page.id ? ' aria-current="page"' : ""}>${escape(pageLabel(page, profile))}</a>`).join("")}
     </nav>
     ${current.functionOutdated ? versionBanner() : ""}
     <main class="page" data-page></main>`;
@@ -238,7 +247,8 @@ const versionBanner = () => `<p class="callout version-banner" role="status">${c
  * functions (people, then offers) match this website?
  */
 async function checkFunctionVersion(profile) {
-  const promotions = profile.role === "owner" || profile.can_manage_promotions === true;
+  // A farm has no promotions, so an older offers function doesn't matter to it.
+  const promotions = !isFarmStaff(profile) && (profile.role === "owner" || profile.can_manage_promotions === true);
   if (current.versionChecked === profile.id || (profile.role !== "owner" && !profile.isPlatformAdmin && !promotions)) return;
   current.versionChecked = profile.id;
   try {
@@ -320,7 +330,7 @@ async function show(session) {
     }
     const profile = await loadProfile(session.user.id);
     if (profile && !profile.active && await organizationDeactivated(profile.id)) {
-      renderNoAccess(session.user.email, "Your dealer's Field Status account is deactivated, so nobody there can sign in. Its records are kept. Contact your dealer, or Prime Theory Labs if you work there.");
+      renderNoAccess(session.user.email, "Your organization's Field Status account is deactivated, so nobody in it can sign in. Its records are kept. If your dealer set up this login, contact them; otherwise contact Prime Theory Labs.");
       return;
     }
     if (!profile || !profile.active) {

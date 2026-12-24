@@ -76,6 +76,7 @@ const customerTiles = tiles(numbers, "customer");
 check("a customer's tiles", customerTiles.map((t) => t.key).join() === "machines,due,notReady,renew" && customerTiles[3].value === 4);
 check("staff tiles", tiles(numbers, "admin").map((t) => t.key).join() === "recent,notReady,due,renew" && tiles(numbers, "owner")[0].value === 9);
 check("…with how many customers did", tiles(numbers, "admin")[0].caption === "Finished in the last 30 days · 2 by customers");
+check("…which a farm of its own doesn't have", tiles(numbers, "employee", true)[0].caption === "Finished in the last 30 days" && tiles(numbers, "owner", true).length === 4);
 check("…and how many machines the due count is out of", tiles(numbers, "admin")[2].caption === "Of 12 active machines, not inspected in 12 months");
 check("…a tile needing attention says so, an all-clear one doesn't", tiles(numbers, "admin")[1].tone === "fail" && tiles({ ...numbers, not_ready: 0 }, "admin")[1].tone === "ready");
 check("tiles before the numbers arrive", tiles(null, "customer").every((t) => t.value === 0));

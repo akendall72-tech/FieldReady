@@ -6,6 +6,7 @@
 import * as api from "../api.js";
 import { escape, attr, notice } from "../ui.js";
 import { cleanCode, verifiedFactor, unfinishedFactors, WRONG_CODE, NOT_A_CODE } from "../two-step-model.js";
+import { isFarmStaff, placeWords } from "../organization-model.js";
 
 export function mountAccount(root, { profile }) {
   const state = {
@@ -48,7 +49,7 @@ export function mountAccount(root, { profile }) {
         ${state.enrolling ? enrollForm() : ""}
         ${factor ? `
           <p class="hint">On since ${escape(new Date(factor.created_at).toLocaleDateString(undefined, { dateStyle: "medium" }))}.
-            ${profile.role === "customer" ? "Lost your phone? Ask your dealer to reset it." : "Lost your phone? Another owner can reset it from People &amp; stores."}</p>
+            ${profile.role === "customer" ? "Lost your phone? Ask your dealer to reset it." : `Lost your phone? Another owner can reset it from People &amp; ${placeWords(isFarmStaff(profile)).many}.`}</p>
           <button class="danger" data-action="turn-off" data-id="${escape(factor.id)}"${attr("disabled", state.busy)}>Turn Off</button>` : ""}
       </div>`;
   }

@@ -3,25 +3,33 @@
 // server function (supabase/functions/people in FieldReadyApp) has the final say.
 
 import { isEmail, LEVELS, levelInfo, levelLabel } from "./people-model.js";
+import { KINDS, isFarmKind, placeWords } from "./organization-model.js";
 
-export { LEVELS, levelInfo, levelLabel };
+export { KINDS, LEVELS, isFarmKind, levelInfo, levelLabel, placeWords };
 
 const clean = (text) => String(text ?? "").trim();
 
-/** A new organization's form: text fields, and its level as text ("1" to "5"). */
-export const blankOrganization = () => ({ name: "", storeName: "", ownerName: "", ownerEmail: "", level: "1" });
+/** A new organization's form: dealer or farm, text fields, and its level as text ("1" to "5"). */
+export const blankOrganization = () => ({ kind: "dealer", name: "", storeName: "", ownerName: "", ownerEmail: "", level: "1" });
 
-/** Whether anything has been typed into a new organization's form (its level always has a value). */
+/** Whether anything has been typed into a new organization's form (its type and level always have a value). */
 export const formStarted = (form) => ["name", "storeName", "ownerName", "ownerEmail"].some((field) => clean(form[field]));
+
+const sameName = (a, b) => clean(a).toLowerCase() === clean(b).toLowerCase();
+
+/** Dealers' names are unique; two farms may share one (many are named for a family). */
+const nameTaken = (name, kind, organizations) => !isFarmKind(kind) && organizations.some((o) => !isFarmKind(o.kind) && sameName(o.name, name));
 
 /** What stops a new organization from being created, in plain words. Empty when it can be. */
 export function newOrganizationProblems(form, organizations = []) {
   const found = [];
+  const farm = isFarmKind(form.kind);
   const name = clean(form.name);
   const email = clean(form.ownerEmail).toLowerCase();
-  if (!name) found.push("Enter the dealer's name.");
-  else if (organizations.some((o) => clean(o.name).toLowerCase() === name.toLowerCase())) found.push("An organization with that name already exists.");
-  if (!clean(form.storeName)) found.push("Enter the first store's name.");
+  if (!KINDS.some((k) => k.value === (form.kind ?? "dealer"))) found.push("Choose Dealer or Farm.");
+  if (!name) found.push(farm ? "Enter the farm's name." : "Enter the dealer's name.");
+  else if (nameTaken(name, form.kind, organizations)) found.push("A dealer with that name already exists.");
+  if (!clean(form.storeName)) found.push(`Enter the first ${placeWords(farm).one}'s name.`);
   if (!clean(form.ownerName)) found.push("Enter the owner's name.");
   if (!LEVELS.some((l) => String(l.level) === String(form.level ?? "1"))) found.push("Choose a level.");
   if (!isEmail(email)) found.push("Enter a valid email address for the owner.");
@@ -38,8 +46,8 @@ export function newOrganizationProblems(form, organizations = []) {
 export function renameProblems(name, organization, organizations = []) {
   const wanted = clean(name);
   if (!wanted) return ["Enter the organization's name."];
-  const taken = organizations.some((o) => o.id !== organization.id && clean(o.name).toLowerCase() === wanted.toLowerCase());
-  return taken ? ["Another organization already has that name."] : [];
+  const taken = nameTaken(wanted, organization.kind, organizations.filter((o) => o.id !== organization.id));
+  return taken ? ["Another dealer already has that name."] : [];
 }
 
 const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
@@ -50,16 +58,18 @@ export function staffLine(staff, limit) {
   return `${staff} of ${limit} staff${staff > limit ? ", over its level" : ""}`;
 }
 
-/** "Level 1 · 2 stores · 5 of 50 staff · 1 customer login": its level, stores in use, and people who can sign in. */
+/** "Level 1 · 2 stores · 5 of 50 staff · 1 customer login": its level, stores in use, and people who can sign in ("2 locations", and no customer logins, for a farm). */
 export function summary(organization) {
   const stores = organization.stores.filter((store) => store.active).length;
   const level = levelInfo(organization.level);
+  const farm = isFarmKind(organization.kind);
+  const words = placeWords(farm);
   return [
     `Level ${level.level}`,
-    plural(stores, "store", "stores"),
+    plural(stores, words.one, words.many),
     staffLine(organization.staff, organization.staffLimit === undefined ? level.limit : organization.staffLimit),
-    plural(organization.customerLogins, "customer login", "customer logins"),
-  ].join(" · ");
+    farm ? "" : plural(organization.customerLogins, "customer login", "customer logins"),
+  ].filter(Boolean).join(" · ");
 }
 
 /** "3 staff logins and 1 customer login" ("3 staff logins" with none), for what deactivating or reactivating changes. */
@@ -86,7 +96,7 @@ export function ownerStatus(owner) {
  * The message to send a new owner (or one sent a new password link) by hand, when the email didn't
  * go, with the website's address and guides worked out from `base`, the page's own address.
  */
-export function handoverMessage({ kind, organizationName, ownerName, email, link }, base) {
+export function handoverMessage({ kind, organizationName, ownerName, email, link, farm = false }, base) {
   // The folder the page is in: drop any #page or ?query, then the file name.
   const site = String(base).replace(/[?#].*$/, "").replace(/[^/]*$/, "");
   const firstName = clean(ownerName).split(/\s+/)[0] || clean(ownerName);
@@ -106,7 +116,9 @@ export function handoverMessage({ kind, organizationName, ownerName, email, link
     "1. Choose your password with this link (it works once):",
     `   ${link}`,
     `2. Sign in at ${site} with your email and that password.`,
-    "3. Add your stores, people, and customers. Your option lists and forms are already loaded; change them to suit your shop.",
+    farm
+      ? "3. Add your locations, machines, and people. Your option lists and forms are already loaded; change them to suit your farm."
+      : "3. Add your stores, people, and customers. Your option lists and forms are already loaded; change them to suit your shop.",
     "",
     "You can also sign in to the Field Status app with the same email and password.",
     "",

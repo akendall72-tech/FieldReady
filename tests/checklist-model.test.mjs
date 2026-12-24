@@ -7,7 +7,7 @@
 // default option seed, which supplies the option values phones know.
 
 import {
-  problems, isNewer, nextVersion, liveVersion, slug, uniqueKey, newCheck, newSection, draftFrom, move, itemKeys,
+  kindAbout, problems, isNewer, nextVersion, liveVersion, slug, uniqueKey, newCheck, newSection, draftFrom, move, itemKeys,
   kindOf, typesOf, newChecklist, copyChecklist, guidanceForms, machineFormFor, formId, guidanceFormFrom, machineFormFrom,
   FACTORY, OTHER_SYSTEM, KINDS, isReviewed, today, markReviewed, clearReview, reviewedBody, changedSinceReview, reviewWords,
 } from "../js/checklist-model.js";
@@ -254,6 +254,9 @@ for (const templatePath of args.filter((path) => path.endsWith(".json"))) {
   const found = problems(bundled, known);
   check(`${bundled.id} is usable (${found.join(" ")})`, found.length === 0);
 }
+
+check("a farm's tabs don't mention customers", ["weekly", "custom"].every((kind) => kindAbout(kind, true) && !/customer|store|dealer/i.test(kindAbout(kind, true))));
+check("…and a dealer's read as before", KINDS.every((kind) => kindAbout(kind.value) === kind.about));
 
 print(`${passed} passed, ${failures.length} failed`);
 for (const name of failures) print(`FAIL ${name}`);

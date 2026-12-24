@@ -6,7 +6,7 @@
 import {
   rolesFor, permissions, isLastOwner, newPersonProblems, sortPeople, temporaryPassword, roleLabel, staffRoom, levelLabel, levelInfo,
   canEditSetup, canGiveSetup, canManageLeads, canGiveLeads, canEditCustom, canGiveCustom, seesPromotions,
-  canUnlinkAgriBarn, suggestedStore, removeProblem, canTurnOff, canTurnBackOn, byAccess,
+  ROLES, rolesAbout, canUnlinkAgriBarn, suggestedStore, removeProblem, canTurnOff, canTurnBackOn, byAccess,
 } from "../js/people-model.js";
 
 let passed = 0;
@@ -162,6 +162,23 @@ check("levels read as ranges", levelLabel(1) === "Level 1 (up to 50 staff)" && l
   check("admins turn their own store's employees back on", canTurnBackOn(admin, offTech, all) && !canTurnBackOn(admin, { ...offTech, location_id: "south" }, all));
   const split = byAccess(all);
   check("access-off people are kept apart", split.on.length === people.length + 1 && split.off.map((p) => p.id).join() === "offTech,paused,offLinked");
+}
+
+// A farm with its own account: admins look after every employee, and nobody has customer permissions
+{
+  const people = [
+    { id: "o", role: "owner", active: true, location_id: null },
+    { id: "a", role: "admin", active: true, location_id: "north" },
+    { id: "n", role: "employee", active: true, location_id: "north" },
+    { id: "s", role: "employee", active: true, location_id: "south" },
+  ];
+  const farmAdmin = { id: "a", role: "admin", location_id: "north", farm: true };
+  const dealerAdmin = { ...farmAdmin, farm: false };
+  check("a farm's admin turns off any employee", canTurnOff(farmAdmin, people[3], people) && !canTurnOff(dealerAdmin, people[3], people));
+  check("…but not an owner", !canTurnOff(farmAdmin, people[0], people));
+  check("…and doesn't choose roles", !permissions(farmAdmin, people[3], people).role);
+  check("a farm's roles don't mention customers or stores", rolesAbout(true).length === ROLES.length && !rolesAbout(true).some((r) => /customer|store/i.test(r.about)));
+  check("a dealer's roles read as before", JSON.stringify(rolesAbout(false)) === JSON.stringify(ROLES));
 }
 
 print(`${passed} passed, ${failures.length} failed`);

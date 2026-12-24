@@ -34,6 +34,15 @@ export const PROFILE_FIELDS = [
 ];
 
 /** The kinds of inspection (InspectionKind in the app). */
+/** What some tabs say on a farm, which has no customers. */
+const FARM_ABOUT = {
+  weekly: "The short weekly check done on each machine: the meters, a walk-around for leaks and damage, and fluid levels. It's finished without a signature or report, and you're notified only when one finds a problem.",
+  custom: "Your farm's own checklists. Everyone on staff uses the published ones in the app, and inspections with them work like any other.",
+};
+
+/** A tab's explanation, in this organization's words. */
+export const kindAbout = (value, farm = false) => (farm && FARM_ABOUT[value]) || KINDS.find((kind) => kind.value === value)?.about || "";
+
 export const KINDS = [
   { value: "guidance", label: "Guidance", about: "Display, receiver, steering, and correction checks. One form per guidance system: the app uses the form for the machine's system." },
   { value: "planter", label: "Precision Planting", about: "Precision Planting technology, for planters." },

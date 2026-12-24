@@ -10,6 +10,7 @@ import {
   softwareFits, softwareFor, softwareAfterSystemChange,
   tiesSubscriptionsToReceivers, isReceiver, receiverSummary, receiverMoveTargets, subscriptionProblems, moveQuestion,
   metersFor, meterUnit, meterNumber, formatReading, meterProblem, meterReadingFrom, withReading,
+  subscriptionSources, locationGroups, NO_LOCATION,
   isHeader, usesHeaders, attachedHeaders, attachableHeaders, attachTargets, headerSummary, attachedWords, inListOrder,
 } from "../js/equipment-model.js";
 
@@ -276,6 +277,49 @@ check("the move question names what moves", moveQuestion("AG-25", 1, "Fendt 724"
     && cleanMachine({ ...loose, attached_to: "" }, rows).attached_to === null);
   check("questions the headers answer aren't asked or kept", questionsFor(rows, "combine", ["combineHeader"]).map((q) => q.value).join() === "separator"
     && JSON.stringify(cleanAnswers(rows, "combine", { combineHeader: "corn", separator: "rotary" })) === '{"separator":"rotary"}');
+}
+
+// A farm with its own account: no customers, machines by location, and everyone reaches every location
+{
+  const [farmOwner, farmAdmin, farmHand] = ["owner", "admin", "employee"].map((role) => ({ id: role, role, location_id: role === "owner" ? null : "north", farm: true }));
+  check("everyone on a farm edits at every location", [farmOwner, farmAdmin, farmHand].every((v) => canEdit(v, "north") && canEdit(v, "south")));
+  check("…and may choose any that's in use", storesFor(farmHand, stores).map((s) => s.id).join() === "north,south");
+  check("…while owners and admins manage at every one", canManage(farmAdmin, "south") && canManage(farmOwner, "south") && !canManage(farmHand, "north"));
+  check("a dealer's staff still keep to their store", !canEdit(tech, "south") && storesFor(tech, stores).map((s) => s.id).join() === "north");
+  const draft = { manufacturer: "Massey Ferguson", model_name: "8S.265", location_id: "south", customer_id: null };
+  check("a farm's machine needs no customer", machineProblems(draft, true).length === 0 && machineProblems(draft).includes("Choose the customer."));
+  check("…but a location", machineProblems({ ...draft, location_id: "" }, true).includes("Choose a location."));
+  check("…and is saved without one", cleanMachine({ ...draft, customer_id: undefined }, []).customer_id === null);
+
+  const own = [
+    { id: "t", location_id: "north", customer_id: null, manufacturer: "Fendt", model_name: "724", serial_number: "F1", archived_at: null },
+    { id: "c", location_id: "south", customer_id: null, manufacturer: "Gleaner", model_name: "S97", equipment_type: "combine", archived_at: null },
+    { id: "h", location_id: "north", customer_id: null, manufacturer: "Geringhoff", model_name: "RD830", equipment_type: "header", attached_to: null, archived_at: null },
+    { id: "x", location_id: "north", customer_id: null, manufacturer: "Hesston", model_name: "4760", archived_at: "2026-11-01T00:00:00Z" },
+    { id: "lost", location_id: "gone", customer_id: null, manufacturer: "Case", model_name: "580", archived_at: null },
+  ];
+  const types = [
+    { list: "equipment_type", value: "tractor", active: true, details: { guidance: true } },
+    { list: "equipment_type", value: "combine", active: true, details: { guidance: true, usesHeaders: true } },
+    { list: "equipment_type", value: "header", active: true, details: {} },
+  ];
+  check("a header goes on the farm's machine at any location", attachTargets(types, own, own[2]).map((m) => m.id).join() === "c");
+  check("…and the machine offers it", attachableHeaders(own, own[1]).map((m) => m.id).join() === "h");
+  check("…but never on a customer's machine", attachTargets(types, [{ ...own[1], customer_id: "k1" }], own[2]).length === 0);
+  check("a receiver moves to any of the farm's machines", receiverMoveTargets(types, own, own[0]).map((m) => m.id).includes("c"));
+
+  const groups = locationGroups(own, stores, {});
+  check("machines sit under their location", groups.find((g) => g.id === "north").machines.map((m) => m.id).sort().join() === "h,t" && groups.find((g) => g.id === "south").total === 1);
+  check("a location with no machines still shows", locationGroups([], stores, {}).map((g) => g.id).join().includes("south"));
+  check("…unless it's turned off", !locationGroups([], stores, {}).some((g) => g.id === "old"));
+  check("a machine whose location is gone isn't lost", groups.find((g) => g.id === NO_LOCATION)?.machines[0].id === "lost");
+  check("archived machines show when asked", locationGroups(own, stores, { archived: true }).find((g) => g.id === "north").machines.length === 3);
+  check("searching finds a machine and keeps only its location", locationGroups(own, stores, { search: "gleaner" }).map((g) => g.id).join() === "south");
+  check("…or a location by name, with all its machines", locationGroups(own, stores, { search: "north" })[0].machines.length === 2);
+
+  const sources = subscriptionSources(true, "notVerified").map((s) => s.value);
+  check("a farm has no customer to report a subscription", !sources.includes("customerReported") && subscriptionSources(false, "notVerified").some((s) => s.value === "customerReported"));
+  check("…but one already saved so still reads", subscriptionSources(true, "customerReported").some((s) => s.value === "customerReported"));
 }
 
 print(`${passed} passed, ${failures.length} failed`);

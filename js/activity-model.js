@@ -4,6 +4,7 @@
 
 import { listInfo } from "./options-model.js";
 import { loginCounts } from "./organizations-model.js";
+import { placeWords } from "./organization-model.js";
 
 /** The page's filters, and the actions (by prefix) each one shows. */
 export const ACTIVITY_GROUPS = [
@@ -16,6 +17,11 @@ export const ACTIVITY_GROUPS = [
   { id: "promotions", label: "Promotions", prefixes: ["promotion.", "lead."] },
   { id: "emails", label: "Emails", prefixes: ["email."] },
 ];
+
+/** The filters a farm has: its stores are locations, and it has no promotions. */
+export const activityGroups = (farm) => (farm
+  ? ACTIVITY_GROUPS.filter((g) => g.id !== "promotions").map((g) => (g.id === "stores" ? { ...g, label: "Locations" } : g))
+  : ACTIVITY_GROUPS);
 
 /** The filter's actions, as a PostgREST "or" filter (null: everything). */
 export function groupFilter(groupId) {
@@ -41,14 +47,15 @@ function changes(details, names) {
   return parts.join("; ");
 }
 
-/** One entry in plain words, after the person's name: "turned off Pat's access". */
-export function describeActivity(entry) {
+/** One entry in plain words, after the person's name: "turned off Pat's access". A farm's stores are locations. */
+export function describeActivity(entry, farm = false) {
+  const { one } = placeWords(farm);
   const subject = entry.subject || "someone";
   const d = entry.details ?? {};
   const email = d.email && d.email !== subject ? ` (${d.email})` : "";
   switch (entry.action) {
     case "person.changed": {
-      const parts = [changes(d, { role: "role", store: "store", name: "name" })];
+      const parts = [changes(d, { role: "role", store: farm ? "home location" : "store", name: "name" })];
       const promotions = pair(d.promotions);
       if (promotions) parts.push(promotions[1] ? "can now manage promotions" : "can no longer manage promotions");
       const setup = pair(d.setup);
@@ -73,15 +80,15 @@ export function describeActivity(entry) {
       if (d.kind === "lead") return `emailed the store about ${subject}'s interest${email}`;
       return d.kind === "reset" ? `emailed ${subject} a password link${email}` : `emailed ${subject} an invitation${email}`;
     case "email.failed": return `couldn't email ${subject}${email}${d.linkShown ? "; the link was shown to copy" : ""}`;
-    case "store.added": return `added the store ${subject}`;
-    case "store.renamed": return `renamed a store: ${changes(d, { name: "" }).trim() || subject}`;
-    case "store.closed": return `closed the store ${subject}`;
-    case "store.reopened": return `reopened the store ${subject}`;
-    case "store.removed": return `removed the store ${subject}`;
+    case "store.added": return `added the ${one} ${subject}`;
+    case "store.renamed": return `renamed a ${one}: ${changes(d, { name: "" }).trim() || subject}`;
+    case "store.closed": return `closed the ${one} ${subject}`;
+    case "store.reopened": return `reopened the ${one} ${subject}`;
+    case "store.removed": return `removed the ${one} ${subject}`;
     case "contact.added": return `added ${subject} as a store contact${d.role ? ` (${CONTACT_ROLES[d.role] ?? d.role}${d.store ? `, ${d.store}` : ""})` : ""}`;
     case "contact.changed": return `changed the store contact ${subject}`;
     case "contact.removed": return `removed the store contact ${subject}`;
-    case "organization.created": return `set up the organization ${subject}${d.store ? ` with the store ${d.store}` : ""}${d.level ? ` at Level ${d.level}` : ""}`;
+    case "organization.created": return `set up the ${d.kind === "farm" ? "farm" : "organization"} ${subject}${d.store ? ` with the ${placeWords(d.kind === "farm").one} ${d.store}` : ""}${d.level ? ` at Level ${d.level}` : ""}`;
     case "organization.renamed": return `renamed the organization: ${changes(d, { name: "" }).trim() || subject}`;
     case "organization.level_changed": {
       const level = pair(d.level);

@@ -29,7 +29,7 @@ const organizations = [
   const ok = { name: "Prairie Implement", storeName: "Main Street", ownerName: "Pat Prairie", ownerEmail: " Pat@Example.com " };
   check("a blank form has every problem", newOrganizationProblems(blankOrganization(), organizations).length === 4);
   check("a complete form is fine", newOrganizationProblems(ok, organizations).length === 0);
-  check("names are unique, ignoring case", newOrganizationProblems({ ...ok, name: " agri-service " }, organizations).includes("An organization with that name already exists."));
+  check("names are unique, ignoring case", newOrganizationProblems({ ...ok, name: " agri-service " }, organizations).includes("A dealer with that name already exists."));
   check("a store is required", newOrganizationProblems({ ...ok, storeName: " " }, organizations).includes("Enter the first store's name."));
   check("an owner name is required", newOrganizationProblems({ ...ok, ownerName: "" }, organizations).includes("Enter the owner's name."));
   check("emails must look right", newOrganizationProblems({ ...ok, ownerEmail: "pat" }, organizations).includes("Enter a valid email address for the owner."));
@@ -45,7 +45,7 @@ check("a new name is fine", renameProblems("  Prairie Ag Supply ", organizations
 check("…its own name in other capitals too", renameProblems(organizations[0].name.toUpperCase(), organizations[0], organizations).length === 0);
 check("a name is needed", renameProblems("  ", organizations[0], organizations)[0] === "Enter the organization's name.");
 check("…and can't be another organization's", renameProblems("prairie ag", organizations[0], [...organizations, { id: "b", name: "Prairie Ag" }])[0]
-  === "Another organization already has that name.");
+  === "Another dealer already has that name.");
 check("summary gives the level and counts stores in use", summary(organizations[0]) === "Level 1 · 2 stores · 5 of 50 staff · 1 customer login");
 check("summary plurals", summary({ stores: [{ active: true }], staff: 1, customerLogins: 0, level: 2, staffLimit: 100 }) === "Level 2 · 1 store · 1 of 100 staff · 0 customer logins");
 check("Level 5 has no limit", summary({ stores: [], staff: 250, customerLogins: 3, level: 5, staffLimit: null }) === "Level 5 · 0 stores · 250 staff · 3 customer logins");

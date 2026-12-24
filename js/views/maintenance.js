@@ -68,7 +68,7 @@ export function mountMaintenance(root, { profile }) {
         <div>
           <h1>Maintenance</h1>
           <p class="meta">The maintenance items each type of machine starts with, and how often each is due. Every machine of the
-            type gets them, in the app and here; farms and your staff change them on each machine to match it.</p>
+            type gets them, in the app and here; they can be changed on each machine to match it.</p>
         </div>
       </div>
       ${canEdit ? "" : '<p class="callout">Only owners, and people an owner lets edit forms and options, change these.</p>'}
@@ -86,7 +86,7 @@ export function mountMaintenance(root, { profile }) {
           <li>Machines get a type's items when they're added, and machines you already have get an item as soon as it's saved here.
             An item with Applies to answers goes only to machines with one of those answers, and to others once their answers change to one.</li>
           <li>A machine's copy follows your changes here until someone changes or logs it on that machine. Then it's that machine's own.</li>
-          <li>Removing an item here takes it off the machines where nobody changed or logged it. An item a farm removed from a machine stays removed.</li>
+          <li>Removing an item here takes it off the machines where nobody changed or logged it. An item removed from one machine stays removed there.</li>
         </ul>
       </div>`;
   }

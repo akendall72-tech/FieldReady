@@ -1,4 +1,5 @@
-// The People & stores page: who can sign in to Field Status, with what role, at which store; the
+// The People & stores page (People & locations on a farm, which has no customers, so no contacts for
+// them, contact titles, promotions, or leads, and where each person's location is only their home one): who can sign in to Field Status, with what role, at which store; the
 // stores themselves; and each store's contacts for customers. Customer logins are on the
 // Customers page.
 //
@@ -12,11 +13,19 @@ import { escape, attr, notice, formatDate } from "../ui.js";
 import * as model from "../people-model.js";
 import { inviteResult, inviteNotice } from "../invite-model.js";
 import { inviteCard, copyLink } from "../invite-card.js";
+import { placeWords, viewerFrom } from "../organization-model.js";
 import { canEditContacts, contactGroups, contactProblems, contactTitles, cleanTitles, titleProblems, TITLE_MAX } from "../customers-model.js";
 
 export function mountPeople(root, { profile }) {
   const isOwner = profile.role === "owner";
-  const viewer = { id: profile.id, role: profile.role, location_id: profile.location_id };
+  const viewer = viewerFrom(profile);
+  const isFarm = viewer.farm;
+  const words = placeWords(isFarm);
+  /** What a person's location is called: on a farm it's only where the machines they add start. */
+  const placeLabel = isFarm ? "Home location" : "Store";
+  /** Owners choose any store; on a farm admins do too, since they look after everyone. */
+  const choosesPlace = isOwner || isFarm;
+  const HOME_HINT = '<p class="hint">Everyone on the farm sees every location. Their home location is where machines they add start.</p>';
   const blankPerson = () => ({ full_name: "", email: "", role: "employee", location_id: isOwner ? "" : profile.location_id });
   const state = {
     /** Staff only; `everyone` and `allInvitations` include customer logins, so no email is used twice. */
@@ -53,7 +62,7 @@ export function mountPeople(root, { profile }) {
     agriBarn: { company: null, locations: null },
   };
 
-  const storeName = (id) => state.stores.find((store) => store.id === id)?.name ?? (id ? "Unknown store" : "Every store");
+  const storeName = (id) => state.stores.find((store) => store.id === id)?.name ?? (id ? `Unknown ${words.one}` : words.Every);
   const activeStores = () => state.stores.filter((store) => store.active);
   const personFor = (id) => state.people.find((person) => person.id === id);
   const permissionsFor = (person) => model.permissions(viewer, person, state.people);
@@ -64,7 +73,7 @@ export function mountPeople(root, { profile }) {
   async function fetchAll() {
     const [people, invitations, stores, contacts, deletionRequests, allowance, titles] = await Promise.all([
       api.loadPeople(), api.loadInvitations(), api.loadStores(), api.loadContacts(),
-      isOwner ? api.loadDeletionRequests() : [], api.loadStaffAllowance(), api.loadContactTitles(profile.organization_id),
+      isOwner ? api.loadDeletionRequests() : [], api.loadStaffAllowance(), isFarm ? {} : api.loadContactTitles(profile.organization_id),
     ]);
     state.deletionRequests = deletionRequests;
     state.allowance = allowance;
@@ -76,7 +85,7 @@ export function mountPeople(root, { profile }) {
     state.stores = stores;
     state.contacts = contacts;
     state.loadError = null;
-    if (isOwner) state.agriBarn.company = await api.loadAgriBarnCompany(profile.organization_id).catch(() => null);
+    if (isOwner && !isFarm) state.agriBarn.company = await api.loadAgriBarnCompany(profile.organization_id).catch(() => null);
   }
 
   async function load() {
@@ -96,7 +105,7 @@ export function mountPeople(root, { profile }) {
     if (state.loadError) {
       root.innerHTML = `
         <div data-notice></div>
-        <div class="card"><h2>Couldn't load people and stores</h2><p>${escape(state.loadError)}</p>
+        <div class="card"><h2>Couldn't load people and ${words.many}</h2><p>${escape(state.loadError)}</p>
         <button class="secondary" data-action="reload">Try Again</button></div>`;
       return;
     }
@@ -104,14 +113,14 @@ export function mountPeople(root, { profile }) {
       <div data-notice></div>
       <div class="toolbar">
         <div>
-          <h1>People &amp; stores</h1>
-          <p class="meta">Who can sign in to Field Status, with what role, and at which store.</p>
+          <h1>People &amp; ${words.many}</h1>
+          <p class="meta">${isFarm ? "Who can sign in to Field Status and with what role, and the places the farm keeps machines." : "Who can sign in to Field Status, with what role, and at which store."}</p>
         </div>
         <div class="actions">
           <button class="primary" data-action="add"${attr("disabled", state.adding || state.busy)}>Add Person</button>
         </div>
       </div>
-      ${isOwner ? "" : `<p class="callout">As an admin you add and manage the employees at ${escape(storeName(profile.location_id))}. Owners manage everyone else and the stores.</p>`}
+      ${isOwner ? "" : `<p class="callout">As an admin you add and manage the ${isFarm ? "farm's employees" : `employees at ${escape(storeName(profile.location_id))}`}. Owners manage everyone else and the ${words.many}.</p>`}
       ${staffRoomLine()}
       ${deletionCard()}
       ${handoverCard()}
@@ -120,8 +129,8 @@ export function mountPeople(root, { profile }) {
       ${waitingCard()}
       ${isOwner ? storesCard() : ""}
       ${isOwner && state.agriBarn.company ? agriBarnCard() : ""}
-      ${isOwner ? titlesCard() : ""}
-      ${!isOwner && canEditContacts(viewer, profile.location_id) ? `
+      ${isOwner && !isFarm ? titlesCard() : ""}
+      ${!isOwner && !isFarm && canEditContacts(viewer, profile.location_id) ? `
         <div class="card">
           <h2>Contacts for customers</h2>
           <p class="hint">Customers of ${escape(storeName(profile.location_id))} see these people on their app's Home screen.</p>
@@ -131,7 +140,7 @@ export function mountPeople(root, { profile }) {
 
   /** How many staff logins the organization's level allows and how many are in use. */
   function staffRoomLine() {
-    const room = model.staffRoom(state.allowance);
+    const room = model.staffRoom(state.allowance, isFarm);
     if (!room.line) return "";
     return room.full
       ? `<p class="callout warning" data-staff-room>${escape(room.line)}</p>`
@@ -249,14 +258,14 @@ export function mountPeople(root, { profile }) {
   const handoverCard = () => inviteCard(state.handover);
 
   function roleOptions(selected, allowed) {
-    return model.ROLES.filter((role) => allowed.includes(role.value))
+    return model.rolesAbout(isFarm).filter((role) => allowed.includes(role.value))
       .map((role) => `<option value="${role.value}"${attr("selected", role.value === selected)}>${escape(role.label)}: ${escape(role.about)}</option>`)
       .join("");
   }
 
   function storeOptions(selected, { includeInactive = false } = {}) {
     const stores = includeInactive ? state.stores : state.stores.filter((store) => store.active || store.id === selected);
-    return `<option value=""${attr("selected", !selected)}>Choose a store</option>`
+    return `<option value=""${attr("selected", !selected)}>Choose a ${isFarm ? "home location" : "store"}</option>`
       + stores.map((store) => `<option value="${escape(store.id)}"${attr("selected", store.id === selected)}>${escape(store.name)}${store.active ? "" : " (turned off)"}</option>`).join("");
   }
 
@@ -273,12 +282,13 @@ export function mountPeople(root, { profile }) {
           <label>Role
             <select data-new="role"${attr("disabled", !isOwner)}>${roleOptions(person.role, model.rolesFor(viewer))}</select>
           </label>
-          <label>Store
-            ${isOwner
-              ? `<select data-new="location_id"${attr("disabled", isNewOwner)}>${isNewOwner ? '<option value="">Every store (owners)</option>' : storeOptions(person.location_id)}</select>`
+          <label>${placeLabel}
+            ${choosesPlace
+              ? `<select data-new="location_id"${attr("disabled", isNewOwner)}>${isNewOwner ? `<option value="">${words.Every} (owners)</option>` : storeOptions(person.location_id)}</select>`
               : `<input value="${escape(storeName(profile.location_id))}" disabled>`}
           </label>
         </div>
+        ${isFarm && !isNewOwner ? HOME_HINT : ""}
         <p class="hint">Send Invite creates their login and emails them a link to choose their password.</p>
         <p class="form-error" data-new-problems>${person.email || person.full_name ? escape(problems[0] ?? "") : ""}</p>
         <div class="actions">
@@ -290,7 +300,7 @@ export function mountPeople(root, { profile }) {
 
   function peopleCard() {
     const shown = state.people.filter((person) => !state.filter || person.location_id === state.filter);
-    const filter = isOwner ? `
+    const filter = isOwner && !isFarm ? `
       <label class="inline">Show
         <select data-field="filter">
           <option value="">Everyone</option>
@@ -306,7 +316,7 @@ export function mountPeople(root, { profile }) {
           <button class="link" data-action="toggle-off" aria-expanded="${state.showOff}">
             ${state.showOff ? "Hide people with access off" : `Show ${off.length} ${off.length === 1 ? "person" : "people"} with access off`}</button>
           ${state.showOff ? `
-            <p class="hint">They can't sign in or sync. Their inspections stay. ${isOwner ? "Turn their access back on, or remove them for good." : "Turn your store's employees back on here."}</p>
+            <p class="hint">They can't sign in or sync. Their inspections stay. ${isOwner ? "Turn their access back on, or remove them for good." : `Turn your ${isFarm ? "farm" : "store"}'s employees back on here.`}</p>
             <ol class="person-list">${off.map(personRow).join("")}</ol>` : ""}` : ""}
       </div>`;
   }
@@ -322,11 +332,11 @@ export function mountPeople(root, { profile }) {
         </div>
         <div class="person-meta">
           <span class="role role-${escape(person.role)}">${escape(model.roleLabel(person.role))}</span>
-          ${person.can_manage_promotions && person.role !== "owner" ? '<span class="tag">Promotions</span>' : ""}
+          ${!isFarm && person.can_manage_promotions && person.role !== "owner" ? '<span class="tag">Promotions</span>' : ""}
           ${person.can_edit_setup && person.role !== "owner" && person.role !== "customer" ? '<span class="tag">Forms &amp; options</span>' : ""}
-          ${person.can_manage_leads && person.role !== "owner" && person.role !== "customer" ? '<span class="tag">Lead manager</span>' : ""}
+          ${!isFarm && person.can_manage_leads && person.role !== "owner" && person.role !== "customer" ? '<span class="tag">Lead manager</span>' : ""}
           ${person.can_edit_custom && person.role !== "owner" && person.role !== "customer" ? '<span class="tag">Custom checklists</span>' : ""}
-          <span>${escape(person.role === "owner" ? "Every store" : storeName(person.location_id))}</span>
+          <span>${escape(person.role === "owner" ? words.Every : isFarm ? `Home: ${storeName(person.location_id)}` : storeName(person.location_id))}</span>
           ${person.agri_barn_user ? '<span class="tag">From Agri-Barn</span>' : ""}
           ${person.active ? "" : `<span class="access-off">${person.agri_barn_paused ? "Access off in Agri-Barn" : "Access off"}</span>`}
         </div>
@@ -377,21 +387,22 @@ export function mountPeople(root, { profile }) {
           <label>Name <input data-edit="full_name" value="${escape(edits.full_name)}"${attr("disabled", !can.name)}></label>
           <label>Email <input value="${escape(person.email)}" disabled></label>
           <label>Role <select data-edit="role"${attr("disabled", !can.role)}>${roleOptions(edits.role, can.role ? model.rolesFor(viewer) : [person.role])}</select></label>
-          <label>Store
-            <select data-edit="location_id"${attr("disabled", !can.store || isOwnerRole)}>${isOwnerRole ? '<option value="">Every store (owners)</option>' : storeOptions(edits.location_id)}</select>
+          <label>${placeLabel}
+            <select data-edit="location_id"${attr("disabled", !can.store || isOwnerRole)}>${isOwnerRole ? `<option value="">${words.Every} (owners)</option>` : storeOptions(edits.location_id)}</select>
           </label>
         </div>
+        ${isFarm && !isOwnerRole ? HOME_HINT : ""}
         <label class="check"><input type="checkbox" data-edit="active"${attr("checked", edits.active)}${attr("disabled", !can.access)}> Can sign in to Field Status</label>
-        ${isOwner && !isOwnerRole && person.role !== "customer" && person.id !== viewer.id ? `
+        ${isOwner && !isFarm && !isOwnerRole && person.role !== "customer" && person.id !== viewer.id ? `
           <label class="check"><input type="checkbox" data-edit="can_manage_promotions"${attr("checked", edits.can_manage_promotions)}> Can manage promotions</label>
           <p class="hint">Writes and publishes offers for customers on the Promotions page, and sees every store's leads. Owners always can.</p>` : ""}
         ${model.canGiveSetup(viewer, { ...person, role: edits.role }) ? `
           <label class="check"><input type="checkbox" data-edit="can_edit_setup"${attr("checked", edits.can_edit_setup)}> Can edit forms and options</label>
-          <p class="hint">Changes and publishes the inspection forms, and changes Machine options and Subscriptions, for every store. Uncheck it when they're done. Owners always can.</p>` : ""}
+          <p class="hint">Changes and publishes the inspection forms, and changes Machine options and Subscriptions, for ${isFarm ? "the whole farm" : "every store"}. Uncheck it when they're done. Owners always can.</p>` : ""}
         ${model.canGiveCustom(viewer, { ...person, role: edits.role }) ? `
           <label class="check"><input type="checkbox" data-edit="can_edit_custom"${attr("checked", edits.can_edit_custom)}> Can make custom checklists</label>
           <p class="hint">Makes, changes, publishes, and retires the custom checklists on Inspection forms, which everyone on staff uses in the app. Owners always can.</p>` : ""}
-        ${model.canGiveLeads(viewer, { ...person, role: edits.role }) ? `
+        ${!isFarm && model.canGiveLeads(viewer, { ...person, role: edits.role }) ? `
           <label class="check"><input type="checkbox" data-edit="can_manage_leads"${attr("checked", edits.can_manage_leads)}> Customer lead manager</label>
           <p class="hint">Gets a notification when a customer at their store taps I'm Interested on an offer, sees those leads, and marks them Contacted, Sold, or Not interested. Without it, staff don't see leads. Owners always can, for every store.</p>` : ""}
         ${person.agri_barn_user ? `<p class="hint">${person.agri_barn_paused
@@ -422,7 +433,7 @@ export function mountPeople(root, { profile }) {
               <div class="person-main"><strong>${escape(invite.full_name || invite.email)}</strong><span class="hint">${escape(invite.email)}</span></div>
               <div class="person-meta">
                 <span class="role role-${escape(invite.role)}">${escape(model.roleLabel(invite.role))}</span>
-                <span>${escape(invite.role === "owner" ? "Every store" : storeName(invite.location_id))}</span>
+                <span>${escape(invite.role === "owner" ? words.Every : storeName(invite.location_id))}</span>
               </div>
               <div class="person-actions"><button class="danger" data-action="cancel-invite" data-email="${escape(invite.email)}"${attr("disabled", state.busy)}>Cancel</button></div>
             </li>`).join("")}
@@ -435,22 +446,24 @@ export function mountPeople(root, { profile }) {
     const contactCount = (id) => state.contacts.filter((contact) => contact.location_id === id).length;
     return `
       <div class="card">
-        <h2>Stores</h2>
-        <p class="hint">A store that's turned off disappears from the app's store pickers. Its machines, people, and history stay.
-          Each store's contacts are who its customers see on their app's Home screen.</p>
+        <h2>${words.Many}</h2>
+        <p class="hint">${isFarm
+          ? "The places the farm keeps machines. One that's turned off disappears when choosing a location for a machine. Its machines, people, and history stay."
+          : `A store that's turned off disappears from the app's store pickers. Its machines, people, and history stay.
+          Each store's contacts are who its customers see on their app's Home screen.`}</p>
         <ol class="store-list">
           ${state.stores.map((store) => `
             <li class="store${store.active ? "" : " off"}">
               <label class="store-name">Name <input data-store-name="${escape(store.id)}" value="${escape(store.name)}"${attr("disabled", state.busy)}></label>
               <label class="check"><input type="checkbox" data-store-active="${escape(store.id)}"${attr("checked", store.active)}${attr("disabled", state.busy)}> In use</label>
               <span class="hint">${count(store.id)} ${count(store.id) === 1 ? "person" : "people"}</span>
-              <button class="link" data-action="toggle-contacts" data-store="${escape(store.id)}"${attr("aria-expanded", state.contactsStore === store.id)}>
-                ${state.contactsStore === store.id ? "Hide contacts" : `Contacts (${contactCount(store.id)})`}</button>
+              ${isFarm ? "" : `<button class="link" data-action="toggle-contacts" data-store="${escape(store.id)}"${attr("aria-expanded", state.contactsStore === store.id)}>
+                ${state.contactsStore === store.id ? "Hide contacts" : `Contacts (${contactCount(store.id)})`}</button>`}
               ${state.contactsStore === store.id ? `<div class="store-contacts">${contactsPanel(store.id)}</div>` : ""}
             </li>`).join("")}
         </ol>
         <form class="add-option" data-add-store>
-          <label>Add a store <input name="name" placeholder="Store name" autocomplete="off"></label>
+          <label>Add a ${words.one} <input name="name" placeholder="${words.One} name" autocomplete="off"></label>
           <button class="secondary" type="submit"${attr("disabled", state.busy)}>Add</button>
         </form>
       </div>`;
@@ -600,7 +613,7 @@ export function mountPeople(root, { profile }) {
       const name = storeForm.name.value.trim();
       if (!name) return;
       return run(async () => {
-        await api.addStore(profile.organization_id, name);
+        await api.addStore(profile.organization_id, name, words.one);
         await fetchAll();
         return `Added ${name}. Phones see it at their next sync.`;
       });
@@ -760,7 +773,7 @@ export function mountPeople(root, { profile }) {
       return render();
     }
     if (edits.role !== "owner" && !location) {
-      root.querySelector("[data-edit-problem]").textContent = "Choose a store.";
+      root.querySelector("[data-edit-problem]").textContent = isFarm ? "Choose a home location." : "Choose a store.";
       return;
     }
     if (changes.active === false && !confirm(`Turn off ${person.full_name || person.email}'s access? They can't sign in or sync until it's turned back on. Their inspections stay.`)) return;
@@ -810,7 +823,7 @@ export function mountPeople(root, { profile }) {
     const store = state.stores.find((s) => s.id === id);
     if (!store || !name.trim() || name.trim() === store.name) return render();
     return run(async () => {
-      await api.saveStore(store, { name: name.trim() });
+      await api.saveStore(store, { name: name.trim() }, words.one);
       await fetchAll();
       return `Renamed to ${name.trim()}. Phones show the new name at their next sync.`;
     });
@@ -819,14 +832,14 @@ export function mountPeople(root, { profile }) {
   function setStoreActive(id, active, checkbox) {
     const store = state.stores.find((s) => s.id === id);
     if (!store) return;
-    if (!active && !confirm(`Stop using ${store.name}? It disappears from the app's store pickers. Its machines, people, and history stay.`)) {
+    if (!active && !confirm(`Stop using ${store.name}? ${isFarm ? "It's no longer offered for machines" : "It disappears from the app's store pickers"}. Its machines, people, and history stay.`)) {
       checkbox.checked = true;
       return;
     }
     return run(async () => {
       await api.saveStore(store, { active });
       await fetchAll();
-      return active ? `${store.name} is back in use.` : `${store.name} is no longer offered in the app.`;
+      return active ? `${store.name} is back in use.` : `${store.name} is no longer offered${isFarm ? " for machines" : " in the app"}.`;
     });
   }
 
@@ -834,7 +847,7 @@ export function mountPeople(root, { profile }) {
   root.addEventListener("change", onChange);
   root.addEventListener("submit", onSubmit);
   root.addEventListener("click", onClick);
-  root.innerHTML = `<p class="loading">Loading people and stores…</p>`;
+  root.innerHTML = `<p class="loading">Loading people and ${words.many}…</p>`;
   load();
 
   /** Whether it's fine to leave: nothing half-entered, or the person agrees to lose it. */

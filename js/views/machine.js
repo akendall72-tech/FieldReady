@@ -1,6 +1,6 @@
 // One machine on the website: its details and technology, components, features (a planter's
 // Precision Planting products), and correction subscriptions; the same things the app edits.
-// Opened from the Customers & machines page, which it returns to when closed.
+// Opened from the Customers & machines page (a farm's Machines page), which it returns to when closed.
 //
 // Everyone on staff edits machines at their own store (owners anywhere); owners and admins also
 // archive and delete. Customer logins (from My equipment) edit their own farm's machines, archive
@@ -23,6 +23,7 @@ import * as api from "../api.js";
 import { escape, attr, notice } from "../ui.js";
 import * as model from "../equipment-model.js";
 import * as mm from "../maintenance-model.js";
+import { placeWords, viewerFrom } from "../organization-model.js";
 
 const BLANK_COMPONENT = { kind: "display", model_name: "", serial_number: "", firmware_version: "", correction_level: null, verification: "unknown", notes: "" };
 const BLANK_SUBSCRIPTION = {
@@ -34,14 +35,17 @@ const BLANK_SUBSCRIPTION = {
 const TYPED = "#typed";
 
 /**
- * @param ctx {profile, machineId (null for a new machine), customerId, customers, stores, options, onClose}
+ * @param ctx {profile, machineId (null for a new machine), customerId, customers, locationId (a farm's: where a new machine starts), stores, options, onClose}
  * Returns a function that says whether it's fine to leave (no unsaved changes, or the person agrees).
  */
 export function mountMachine(root, ctx) {
   const { profile, options: rows, stores, customers } = ctx;
-  const viewer = { id: profile.id, role: profile.role, location_id: profile.location_id, customer_id: profile.customer_id };
+  const viewer = viewerFrom(profile);
   const isCustomer = profile.role === "customer";
-  const backLabel = isCustomer ? "← My equipment" : "← Customers &amp; machines";
+  /** A farm's own staff: no customer to choose, and stores are its locations. */
+  const isFarm = viewer.farm;
+  const words = placeWords(isFarm);
+  const backLabel = isCustomer ? "← My equipment" : isFarm ? "← Machines" : "← Customers &amp; machines";
   const state = {
     machine: null,
     draft: null,
@@ -93,7 +97,7 @@ export function mountMachine(root, ctx) {
     || Object.keys(state.components).length > 0 || Object.keys(state.subscriptions).length > 0
     || (state.metersOpen && Object.keys(state.meters).length > 0)
     || Boolean(state.maintItem?.changed || state.maintRecord?.changed);
-  const storeName = (id) => stores.find((s) => s.id === id)?.name ?? "Unknown store";
+  const storeName = (id) => stores.find((s) => s.id === id)?.name ?? `Unknown ${words.one}`;
 
   function draftFrom(machine) {
     return {
@@ -117,19 +121,22 @@ export function mountMachine(root, ctx) {
 
   async function loadFarm() {
     const customer = state.machine?.customer_id ?? state.draft?.customer_id ?? null;
-    state.farmMachines = customer ? await api.loadCustomerMachines(customer) : [];
-    state.farmFor = customer;
+    state.farmMachines = customer || isFarm ? await api.loadCustomerMachines(customer) : [];
+    state.farmFor = farmKey(customer);
   }
+
+  /** Whose machines `farmMachines` are: a customer's id, or "farm" for the farm's own. */
+  const farmKey = (customer) => (isFarm ? "farm" : customer);
 
   /** The chosen customer's machines, for a header's Attached to while its details are being filled in. */
   async function loadFarmForDraft() {
     const customer = state.draft.customer_id;
-    if (!isHeader() || !customer || state.farmFor === customer) return;
+    if (!isHeader() || (!customer && !isFarm) || state.farmFor === farmKey(customer)) return;
     try {
       const machines = await api.loadCustomerMachines(customer);
       if (state.draft.customer_id !== customer) return;
       state.farmMachines = machines;
-      state.farmFor = customer;
+      state.farmFor = farmKey(customer);
       render();
     } catch (error) {
       notice(root, api.describe(error), "error");
@@ -164,7 +171,7 @@ export function mountMachine(root, ctx) {
   function startNew() {
     const customer = customers.find((c) => c.id === ctx.customerId);
     state.machine = null;
-    state.draft = draftFrom({ customer_id: ctx.customerId, location_id: customer?.location_id ?? viewer.location_id });
+    state.draft = draftFrom({ customer_id: ctx.customerId, location_id: ctx.locationId ?? customer?.location_id ?? viewer.location_id });
     state.saved = JSON.stringify(state.draft);
     render();
   }
@@ -224,7 +231,7 @@ export function mountMachine(root, ctx) {
           ${machine ? `<p class="meta">${model.historyWords(machine, "finalized") || "No finalized inspections"}. Inspections are done in the app.</p>` : ""}
         </div>
       </div>
-      ${editable() ? "" : `<p class="callout">${isCustomer ? "This machine isn't on your farm, so you can look but not change it." : "This machine is at another store, so you can look but not change it."}</p>`}
+      ${editable() ? "" : `<p class="callout">${isCustomer ? "This machine isn't on your farm, so you can look but not change it." : `This machine is at another ${words.one}, so you can look but not change it.`}</p>`}
       ${isCustomer && machine?.archived_at ? '<p class="callout">Archived. Your dealer can bring it back.</p>' : ""}
       ${machine?.customer_changed && !isCustomer ? `
         <div class="card customer-changed">
@@ -248,13 +255,15 @@ export function mountMachine(root, ctx) {
     const d = state.draft;
     const factory = model.isFactoryIntegrated(rows, d.guidance_system);
     const storeOptions = model.storesFor(viewer, stores, d.location_id);
+    // On a farm a header is wherever its machine is (the database keeps it so).
+    const followsMachine = isFarm && isHeader() && Boolean(d.attached_to);
     const customerOptions = customers.filter((c) => !c.archived_at || c.id === d.customer_id);
     return `
       <div class="card">
         <h2>Details</h2>
         <div class="grid2">
           <label>Equipment type ${select("equipment_type", "equipment_type", d.equipment_type)}</label>
-          ${isCustomer ? "" : `<label>Customer
+          ${isCustomer || isFarm ? "" : `<label>Customer
             <select data-field="customer_id"${disabled()}>
               ${customerOptions.map((c) => `<option value="${escape(c.id)}"${attr("selected", c.id === d.customer_id)}>${escape(c.name)}</option>`).join("")}
             </select>
@@ -265,12 +274,14 @@ export function mountMachine(root, ctx) {
           <label>Serial number <input data-field="serial_number" value="${escape(d.serial_number)}"${disabled()}></label>
           <label>Kept at (yard, shed…) <input data-field="yard_location" value="${escape(d.yard_location)}"${disabled()}></label>
           ${isHeader() ? attachedToField() : ""}
-          ${isCustomer ? "" : `<label>Store
-            <select data-field="location_id"${disabled()}>
+          ${isCustomer ? "" : `<label>${words.One}
+            <select data-field="location_id"${followsMachine ? " disabled" : disabled()}>
+              ${!isFarm || storeOptions.some((s) => s.id === d.location_id) ? "" : `<option value="" selected>Choose a ${words.one}</option>`}
               ${storeOptions.map((s) => `<option value="${escape(s.id)}"${attr("selected", s.id === d.location_id)}>${escape(s.name)}${s.active ? "" : " (not in use)"}</option>`).join("")}
             </select>
           </label>`}
         </div>
+        ${followsMachine ? '<p class="hint">A header on a machine is at that machine\'s location, and moves with it.</p>' : ""}
         ${questionsBlock()}
         ${!hasGuidance() ? "" : `
           <h3>Technology</h3>
@@ -306,7 +317,7 @@ export function mountMachine(root, ctx) {
         <select data-field="attached_to"${disabled()}>
           <option value="">Not attached</option>
           ${targets.map((m) => `<option value="${escape(m.id)}"${attr("selected", m.id === d.attached_to)}>${escape([model.machineName(m), m.serial_number].filter(Boolean).join(" · "))}</option>`).join("")}
-          ${elsewhere ? `<option value="${escape(d.attached_to)}" selected>${state.farmFor === d.customer_id ? "A machine at another store" : "Loading…"}</option>` : ""}
+          ${elsewhere ? `<option value="${escape(d.attached_to)}" selected>${state.farmFor === farmKey(d.customer_id) ? `A machine at another ${words.one}` : "Loading…"}</option>` : ""}
         </select>
       </label>`;
   }
@@ -360,7 +371,7 @@ export function mountMachine(root, ctx) {
         <h2>Machine</h2>
         <ul class="header-list">
           <li>
-            <span class="header-text"><strong>${escape(machine ? model.machineName(machine) : header.attached_to ? "A machine at another store" : "Not attached")}</strong>
+            <span class="header-text"><strong>${escape(machine ? model.machineName(machine) : header.attached_to ? `A machine at another ${words.one}` : "Not attached")}</strong>
               <span class="hint">${machine ? escape(machine.serial_number ? `Serial ${machine.serial_number}` : "No serial number") : "Choose it above under Attached to, or attach this header from the machine's page."}</span></span>
             ${machine ? `<span class="tools"><button class="link" data-action="open-other" data-id="${escape(machine.id)}">Open</button></span>` : ""}
           </li>
@@ -589,7 +600,7 @@ export function mountMachine(root, ctx) {
     const readings = Object.entries(record.meters ?? {})
       .filter(([, reading]) => typeof reading?.value === "number")
       .map(([meter, reading]) => `${meterLabel(meter)} ${model.formatMeterNumber(reading.value)}`);
-    const who = [record.by_dealer ? "Logged by the dealer" : "Logged by the farm", String(record.done_by ?? "").trim()].filter(Boolean).join(" · ");
+    const who = [isFarm ? "" : record.by_dealer ? "Logged by the dealer" : "Logged by the farm", String(record.done_by ?? "").trim()].filter(Boolean).join(" · ");
     return `
       <li>
         <div class="maint-log-head">
@@ -835,7 +846,7 @@ export function mountMachine(root, ctx) {
           <ul class="weekly-list">
             ${checks.map((check) => {
               const found = [...(check.problems ?? [])].sort((a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0));
-              const who = [check.done_by_customer ? "By the farm" : "By the dealer", String(check.technician_name ?? "").trim()].filter(Boolean).join(" · ");
+              const who = [isFarm ? "" : check.done_by_customer ? "By the farm" : "By the dealer", String(check.technician_name ?? "").trim()].filter(Boolean).join(" · ");
               return `
                 <li>
                   <div class="maint-log-head">
@@ -1006,7 +1017,7 @@ export function mountMachine(root, ctx) {
           <label>Expires <input type="date" data-subscription="${key}" data-part-field="expiration_date" value="${escape(s.expiration_date ?? "")}"${disabled()}></label>
           <label>Source
             <select data-subscription="${key}" data-part-field="source"${disabled()}>
-              ${model.SUBSCRIPTION_SOURCES.map((o) => `<option value="${o.value}"${attr("selected", o.value === (s.source ?? "notVerified"))}>${o.label}</option>`).join("")}
+              ${model.subscriptionSources(isFarm, s.source).map((o) => `<option value="${o.value}"${attr("selected", o.value === (s.source ?? "notVerified"))}>${o.label}</option>`).join("")}
             </select>
           </label>
           <label>Checked on <input type="date" data-subscription="${key}" data-part-field="checked_on" value="${escape((s.checked_on ?? "").slice(0, 10))}"${disabled()}></label>
@@ -1052,7 +1063,7 @@ export function mountMachine(root, ctx) {
 
   function showProblems() {
     const area = root.querySelector("[data-problems]");
-    const problems = model.machineProblems(state.draft);
+    const problems = model.machineProblems(state.draft, isFarm);
     if (area) area.textContent = problems[0] ?? "";
     return problems;
   }
@@ -1117,6 +1128,13 @@ export function mountMachine(root, ctx) {
           state.draft.attached_to = null;
           return loadFarmForDraft();
         }
+      }
+      if (field === "attached_to" && isFarm) {
+        const machine = state.farmMachines.find((m) => m.id === element.value);
+        if (machine?.location_id) state.draft.location_id = machine.location_id;
+        render();
+        root.querySelector('[data-field="attached_to"]')?.focus();
+        return;
       }
       return;
     }

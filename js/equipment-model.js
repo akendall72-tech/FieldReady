@@ -30,22 +30,30 @@ export const SUBSCRIPTION_SOURCES = [
 
 // ---------------------------------------------------------------- who may do what
 
-/** Everyone on staff adds and edits at their own store; owners at every store. */
+const isStaff = (viewer) => viewer.role === "admin" || viewer.role === "employee";
+
+/** Everyone on staff adds and edits at their own store; owners at every store, and a farm's staff at every location. */
 export const canEdit = (viewer, storeId) =>
-  viewer.role === "owner" || ((viewer.role === "admin" || viewer.role === "employee") && storeId === viewer.location_id);
+  viewer.role === "owner" || (isStaff(viewer) && (viewer.farm === true || storeId === viewer.location_id));
 
 /** A customer login's own farm machine: customers add, change, and archive these (the database checks the same). */
 export const customerOwns = (viewer, machine) =>
   viewer.role === "customer" && Boolean(viewer.customer_id) && machine?.customer_id === viewer.customer_id;
 
-/** Archiving and deleting: owners anywhere, admins at their own store. */
+/** Archiving and deleting: owners anywhere, admins at their own store (a farm's admins at every location). */
 export const canManage = (viewer, storeId) =>
-  viewer.role === "owner" || (viewer.role === "admin" && storeId === viewer.location_id);
+  viewer.role === "owner" || (viewer.role === "admin" && (viewer.farm === true || storeId === viewer.location_id));
 
 /** Stores a person can put a customer or machine in (plus the record's current store). */
 export function storesFor(viewer, stores, current = null) {
-  return stores.filter((store) => store.id === current || (store.active && (viewer.role === "owner" || store.id === viewer.location_id)));
+  return stores.filter((store) => store.id === current || (store.active && canEdit(viewer, store.id)));
 }
+
+/** A machine's subscription sources: a farm has no customer to report one (one already saved stays). */
+export const subscriptionSources = (farm, current = null) => (farm
+  ? SUBSCRIPTION_SOURCES.filter((o) => o.value !== "customerReported" || o.value === current).map((o) => ({ ...o, label: FARM_SOURCES[o.value] ?? o.label }))
+  : SUBSCRIPTION_SOURCES);
+const FARM_SOURCES = { customerReported: "Reported by the farm", fromDocument: "From an account or document" };
 
 /** A machine with a finalized inspection is permanent history: archive it instead. */
 export const canDeleteMachine = (machine) => (machine.finalized ?? 0) === 0;
@@ -78,11 +86,11 @@ export function customerProblems(customer) {
   return found;
 }
 
-export function machineProblems(machine) {
+export function machineProblems(machine, farm = false) {
   const found = [];
   if (!String(machine.manufacturer ?? "").trim() && !String(machine.model_name ?? "").trim()) found.push("Enter the manufacturer or model.");
-  if (!machine.customer_id) found.push("Choose the customer.");
-  if (!machine.location_id) found.push("Choose a store.");
+  if (!farm && !machine.customer_id) found.push("Choose the customer.");
+  if (!machine.location_id) found.push(farm ? "Choose a location." : "Choose a store.");
   const year = String(machine.model_year ?? "").trim();
   if (year && !/^(19|20)\d\d$/.test(year)) found.push("Enter the model year as four digits, or leave it blank.");
   return found;
@@ -105,7 +113,7 @@ export function cleanMachine(machine, rows = []) {
   const year = String(machine.model_year ?? "").trim();
   const type = machine.equipment_type || "tractor";
   return {
-    customer_id: machine.customer_id,
+    customer_id: machine.customer_id ?? null,
     location_id: machine.location_id,
     equipment_type: machine.equipment_type || "tractor",
     manufacturer: String(machine.manufacturer ?? "").trim(),
@@ -203,14 +211,17 @@ const byName = (a, b) => machineName(a).localeCompare(machineName(b))
 export const attachedHeaders = (machines, machine) =>
   machines.filter((m) => isHeader(m) && m.attached_to === machine?.id && !m.archived_at).sort(byName);
 
-/** The customer's headers that could go on this machine: those not on it already, unattached ones first. */
+/** Two machines of the same customer, or both a farm's own (which have no customer). */
+const sameFarm = (a, b) => (a?.customer_id ?? null) === (b?.customer_id ?? null);
+
+/** The customer's (or farm's) headers that could go on this machine: those not on it already, unattached ones first. */
 export const attachableHeaders = (machines, machine) => machines
-  .filter((m) => isHeader(m) && m.customer_id === machine?.customer_id && m.attached_to !== machine.id && !m.archived_at)
+  .filter((m) => isHeader(m) && sameFarm(m, machine) && m.attached_to !== machine.id && !m.archived_at)
   .sort((a, b) => Boolean(a.attached_to) - Boolean(b.attached_to) || byName(a, b));
 
-/** The customer's machines a header can go on, plus the one it's on now. */
+/** The customer's (or farm's) machines a header can go on, plus the one it's on now. */
 export const attachTargets = (rows, machines, header) => machines
-  .filter((m) => !isHeader(m) && m.id !== header.id && m.customer_id === header.customer_id
+  .filter((m) => !isHeader(m) && m.id !== header.id && sameFarm(m, header)
     && (m.id === header.attached_to || (usesHeaders(rows, m.equipment_type ?? "tractor") && !m.archived_at)))
   .sort(byName);
 
@@ -388,11 +399,11 @@ export function receiverSummary(rows, receiver) {
   ].filter(Boolean).join(" · ");
 }
 
-/** Where one of this machine's receivers can move: the same customer's other active machines that can have guidance, by name. */
+/** Where one of this machine's receivers can move: the same customer's (or farm's) other active machines that can have guidance, by name. */
 export function receiverMoveTargets(rows, machines, machine) {
-  if (!machine?.customer_id) return [];
+  if (!machine) return [];
   return machines
-    .filter((m) => m.id !== machine.id && m.customer_id === machine.customer_id && !m.archived_at && canHaveGuidance(rows, m.equipment_type ?? "tractor"))
+    .filter((m) => m.id !== machine.id && sameFarm(m, machine) && !m.archived_at && canHaveGuidance(rows, m.equipment_type ?? "tractor"))
     .sort((a, b) => machineName(a).localeCompare(machineName(b)) || String(a.id).localeCompare(String(b.id)));
 }
 
@@ -465,11 +476,40 @@ export function findCustomers(customers, machines, { search = "", store = "", ar
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
+/** The group for a farm's machines without a location. */
+export const NO_LOCATION = "none";
+
+/**
+ * A farm's machines by location, as the app's Equipment list has them (Engine/LocationGroups.swift: change
+ * the two together). Every location in use is there even with no machines; one that's been turned off
+ * shows only while it still has some; machines without one come last. Searching keeps the machines that
+ * match, or every machine of a location whose name does, and leaves out the locations with none.
+ */
+export function locationGroups(machines, locations, { search = "", archived = false } = {}) {
+  const wanted = search.trim().toLowerCase();
+  const known = new Set(locations.map((location) => location.id));
+  const shown = machines.filter((m) => archived || !m.archived_at);
+  const at = (id) => shown.filter((m) => (known.has(m.location_id) ? m.location_id : NO_LOCATION) === id);
+  const group = (id, name, location) => {
+    const all = at(id);
+    const named = Boolean(location) && name.toLowerCase().includes(wanted);
+    const found = !wanted || named ? all
+      : all.filter((m) => machineName(m).toLowerCase().includes(wanted) || String(m.serial_number ?? "").toLowerCase().includes(wanted));
+    return !wanted || named || found.length ? { id, name, location, machines: inListOrder(found), total: all.length } : null;
+  };
+  return [
+    ...locations.filter((location) => location.active || at(location.id).length)
+      .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
+      .map((location) => group(location.id, location.name, location)),
+    at(NO_LOCATION).length ? group(NO_LOCATION, "No location yet", null) : null,
+  ].filter(Boolean);
+}
+
 /**
  * Which customers show their machines and logins on the Customers & machines page: each is one line
  * until it's opened. While searching, the customers found are open; closing one lasts until the search
  * changes, and what was open before comes back when it's cleared. The app's Equipment list works the
- * same way (Engine/OpenCustomers.swift): change the two together.
+ * same way (Engine/OpenCustomers.swift): change the two together. A farm's locations open the same way.
  */
 export function openCustomers() {
   const opened = new Set();

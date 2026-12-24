@@ -3,7 +3,7 @@
 //   JSC=/System/Library/Frameworks/JavaScriptCore.framework/Versions/Current/Helpers/jsc
 //   $JSC -m tests/activity-model.test.mjs
 
-import { ACTIVITY_GROUPS, groupFilter, describeActivity, actorLabel } from "../js/activity-model.js";
+import { ACTIVITY_GROUPS, activityGroups, groupFilter, describeActivity, actorLabel } from "../js/activity-model.js";
 
 let passed = 0;
 const failures = [];
@@ -74,6 +74,12 @@ check("an option renamed and hidden", say("option.changed", "Trimble RTX", { lis
 check("an unknown list still reads", say("option.removed", "X", { list: "made_up_list" }) === "removed X from made up list");
 check("a deleted inspection", say("inspection.deleted", "Field Ready · 2026-11-05") === "deleted an inspection (Field Ready · 2026-11-05)");
 check("an action the page doesn't know yet", say("future.thing", "Y") === "future.thing: Y");
+const onFarm = (action, subject, details = {}) => describeActivity({ action, subject, details }, true);
+check("a farm's stores are locations", onFarm("store.added", "North Place") === "added the location North Place" && onFarm("store.closed", "North Place") === "closed the location North Place");
+check("…and a dealer's are stores", say("store.added", "Twin Falls") === "added the store Twin Falls");
+check("a farm that was set up", say("organization.created", "Rivera Farms", { kind: "farm", store: "Home Place", level: 1 }) === "set up the farm Rivera Farms with the location Home Place at Level 1");
+check("a farm's filters leave out promotions", !activityGroups(true).some((g) => g.id === "promotions") && activityGroups(true).some((g) => g.label === "Locations")
+  && activityGroups(false).some((g) => g.id === "promotions"));
 check("a missing subject", say("person.access_on", "") === "turned on someone's access");
 check("who did it", actorLabel({ actor_name: " Olivia " }) === "Olivia" && actorLabel({ actor_name: "" }) === "Someone");
 

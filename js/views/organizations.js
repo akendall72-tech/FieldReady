@@ -1,4 +1,4 @@
-// The Organizations page, only for platform admins (public.platform_admins): every dealer using
+// The Organizations page, only for platform admins (public.platform_admins): every dealer and farm using
 // Field Status, setting up a new one with its first owner, who runs it from there, renaming one
 // (only platform admins can, since 20261124100000_organization_names.sql), setting its level
 // (how many staff logins it can have, 20261128100000_organization_levels.sql), and deactivating it or
@@ -37,7 +37,7 @@ export function mountOrganizations(root, { profile }) {
         root.innerHTML = `
           <div class="card">
             <h2>Set up two-step sign-in first</h2>
-            <p>Managing organizations needs two-step sign-in, so a stolen password can't reach every dealer.
+            <p>Managing organizations needs two-step sign-in, so a stolen password can't reach every organization.
               Turn it on on the <a href="#account">Account</a> page, then come back.</p>
           </div>`;
         return;
@@ -63,14 +63,14 @@ export function mountOrganizations(root, { profile }) {
       <div class="toolbar">
         <div>
           <h1>Organizations</h1>
-          <p class="meta">Every dealer using Field Status. You set up each one and its first owner; the owner runs it from there.</p>
+          <p class="meta">Every dealer and farm using Field Status. You set up each one and its first owner; the owner runs it from there.</p>
         </div>
         <div class="actions">
           <button class="primary" data-action="add"${attr("disabled", state.adding || state.busy)}>New Organization</button>
         </div>
       </div>
       <p class="callout">Only platform admins see this page. It shows names and counts; you can't open or change another
-        organization's stores, people, customers, or checklists.</p>
+        organization's stores or locations, people, customers, machines, or checklists.</p>
       ${handoverCard()}
       ${state.adding ? addForm() : ""}
       ${listCard()}`;
@@ -113,21 +113,30 @@ export function mountOrganizations(root, { profile }) {
     const form = state.form;
     const problems = model.newOrganizationProblems(form, state.organizations);
     const started = model.formStarted(form);
+    const farm = model.isFarmKind(form.kind);
+    const words = model.placeWords(farm);
     return `
       <form class="card" data-add-form>
         <h2>New organization</h2>
+        <fieldset class="kind-choice">
+          <legend>What kind of organization is it?</legend>
+          ${model.KINDS.map((kind) => `
+            <label class="check"><input type="radio" name="kind" data-new="kind" value="${kind.value}"${attr("checked", kind.value === form.kind)}>
+              <span><strong>${escape(kind.label)}</strong> <span class="hint">${escape(kind.about)}</span></span></label>`).join("")}
+          <p class="hint">This can't be changed later.</p>
+        </fieldset>
         <div class="grid2">
-          <label>Dealer name <input data-new="name" value="${escape(form.name)}" autocomplete="off"></label>
-          <label>First store <input data-new="storeName" value="${escape(form.storeName)}" autocomplete="off"></label>
+          <label>${farm ? "Farm" : "Dealer"} name <input data-new="name" value="${escape(form.name)}" autocomplete="off"></label>
+          <label>First ${words.one} <input data-new="storeName" value="${escape(form.storeName)}" autocomplete="off"></label>
           <label>Owner's name <input data-new="ownerName" value="${escape(form.ownerName)}" autocomplete="off"></label>
           <label>Owner's email <input data-new="ownerEmail" type="email" value="${escape(form.ownerEmail)}" autocomplete="off"></label>
           <label>Level <select data-new="level">${levelOptions(form.level)}</select></label>
         </div>
-        <p class="hint">Create makes the organization, its first store, and the owner's login, and emails the owner a link to
+        <p class="hint">Create makes the organization, its first ${words.one}, and the owner's login, and emails the owner a link to
           choose their password. It also loads the default option lists, the Guidance forms, and the Precision Planting and
           starter Machine forms.
           The email can't already have a Field Status login: each login belongs to one organization. The level sets how many
-          staff logins (owners, admins, and employees) it can have; customer logins don't count. You can change it later.</p>
+          staff logins (owners, admins, and employees) it can have${farm ? "" : "; customer logins don't count"}. You can change it later.</p>
         <p class="form-error" data-new-problems>${started ? escape(problems[0] ?? "") : ""}</p>
         <div class="actions">
           <button class="primary" type="submit" data-submit${attr("disabled", problems.length > 0 || state.busy)}>Create Organization</button>
@@ -152,13 +161,15 @@ export function mountOrganizations(root, { profile }) {
     const yours = organization.id === profile.organization_id ? " <small>(yours)</small>" : "";
     const stores = organization.stores.map((store) => `${escape(store.name)}${store.active ? "" : " (turned off)"}`).join(", ");
     const id = escape(organization.id);
+    const farm = model.isFarmKind(organization.kind);
+    const kindTag = farm ? ' <span class="tag">Farm</span>' : "";
     const held = attr("disabled", state.busy || state.renaming || state.levelling || state.deactivating);
-    if (organization.deactivatedAt) return deactivatedRow(organization, stores, held);
+    if (organization.deactivatedAt) return deactivatedRow(organization, stores, held, kindTag);
     return `
       <li class="org">
         ${state.renaming?.id === organization.id ? renameForm(organization) : `
         <div class="org-head">
-          <span><strong>${escape(organization.name)}</strong>${yours}
+          <span><strong>${escape(organization.name)}</strong>${kindTag}${yours}
             <button class="link" data-action="rename" data-org="${id}"${held}>Rename</button>
             <button class="link" data-action="level" data-org="${id}"${held}>Change Level</button>
             ${organization.id === profile.organization_id ? "" : `<button class="link danger-link" data-action="deactivate" data-org="${id}"${held}>Deactivate</button>`}</span>
@@ -166,7 +177,7 @@ export function mountOrganizations(root, { profile }) {
         </div>`}
         ${state.levelling?.id === organization.id ? levelForm(organization) : ""}
         ${state.deactivating === organization.id ? deactivateForm(organization) : ""}
-        <p class="hint">Stores: ${stores || "none"}</p>
+        <p class="hint">${model.placeWords(farm).Many}: ${stores || "none"}</p>
         <ol class="org-owners">
           ${organization.owners.map((owner) => `
             <li>
@@ -181,18 +192,18 @@ export function mountOrganizations(root, { profile }) {
   }
 
   /** A deactivated organization: when, who comes back, and Reactivate. */
-  function deactivatedRow(organization, stores, held) {
+  function deactivatedRow(organization, stores, held, kindTag) {
     const day = new Date(organization.deactivatedAt).toLocaleDateString(undefined, { dateStyle: "medium" });
     return `
       <li class="org deactivated">
         <div class="org-head">
-          <span><strong>${escape(organization.name)}</strong> <span class="tag">Deactivated</span>
+          <span><strong>${escape(organization.name)}</strong>${kindTag} <span class="tag">Deactivated</span>
             <button class="link" data-action="reactivate" data-org="${escape(organization.id)}"${held}>Reactivate</button></span>
           <span class="hint">Since ${escape(day)}</span>
         </div>
         <p class="hint">Nobody in it can sign in. Its records are kept, and reactivating it gives
           ${escape(model.loginCounts(organization.pausedStaff, organization.pausedCustomerLogins))} their access back.</p>
-        <p class="hint">Stores: ${stores || "none"}${organization.owners.length ? ` · Owners: ${organization.owners.map((owner) => escape(owner.name || owner.email)).join(", ")}` : ""}</p>
+        <p class="hint">${model.placeWords(model.isFarmKind(organization.kind)).Many}: ${stores || "none"}${organization.owners.length ? ` · Owners: ${organization.owners.map((owner) => escape(owner.name || owner.email)).join(", ")}` : ""}</p>
       </li>`;
   }
 
@@ -237,7 +248,7 @@ export function mountOrganizations(root, { profile }) {
     return `
       <form class="rename-form" data-level-form>
         <label>Level <select data-level>${levelOptions(state.levelling.level)}</select></label>
-        <p class="hint">${escape(organization.name)} has ${escape(String(organization.staff))} staff logins on now. Customer logins don't count.
+        <p class="hint">${escape(organization.name)} has ${escape(String(organization.staff))} staff logins on now.${model.isFarmKind(organization.kind) ? "" : " Customer logins don't count."}
           ${over ? `That's more than Level ${chosen.level} allows: nobody loses access, but they can't add staff logins or turn
           access back on until fewer than ${chosen.limit} are on.` : ""}</p>
         <div class="actions">
@@ -269,7 +280,7 @@ export function mountOrganizations(root, { profile }) {
       <form class="rename-form" data-rename-form>
         <label>Organization name <input data-rename value="${escape(state.renaming.name)}" maxlength="120" autocomplete="off"></label>
         <p class="hint">Everyone in ${escape(organization.name)} sees the new name on the website, and in the app the next time it
-          checks in. It's the name on new reports (unless a phone has its own report branding) and in offer emails. Finished
+          checks in. It's the name on new reports (unless a phone has its own report branding)${model.isFarmKind(organization.kind) ? "" : " and in offer emails"}. Finished
           reports keep the name they were made with.</p>
         <p class="form-error" data-rename-problems>${escape(problems[0] ?? "")}</p>
         <div class="actions">
@@ -318,7 +329,7 @@ export function mountOrganizations(root, { profile }) {
     const form = state.form;
     if (model.newOrganizationProblems(form, state.organizations).length) return;
     const details = {
-      name: form.name.trim(), storeName: form.storeName.trim(), ownerName: form.ownerName.trim(),
+      kind: form.kind, name: form.name.trim(), storeName: form.storeName.trim(), ownerName: form.ownerName.trim(),
       ownerEmail: form.ownerEmail.trim().toLowerCase(), level: Number(form.level),
     };
     return run(async () => {
@@ -327,7 +338,7 @@ export function mountOrganizations(root, { profile }) {
       state.form = model.blankOrganization();
       state.handover = {
         ...inviteResult(answer, { kind: "new", name: details.ownerName, email: details.ownerEmail }),
-        organizationName: details.name, ownerName: details.ownerName,
+        organizationName: details.name, ownerName: details.ownerName, farm: model.isFarmKind(details.kind),
       };
       state.organizations = (await api.callPeople("listOrganizations", {})).organizations ?? [];
       return `Created ${details.name} with its default options and forms.${state.handover.emailed ? ` Emailed ${details.ownerName}.` : ""}`;
@@ -379,6 +390,12 @@ export function mountOrganizations(root, { profile }) {
     const field = event.target.dataset.new;
     if (!field) return;
     state.form[field] = event.target.value;
+    if (field === "kind") {
+      // The names asked for change with it; what's typed stays.
+      render();
+      root.querySelector(`[data-new="kind"][value="${CSS.escape(state.form.kind)}"]`)?.focus();
+      return;
+    }
     const problems = model.newOrganizationProblems(state.form, state.organizations);
     root.querySelector("[data-new-problems]").textContent = problems[0] ?? "";
     root.querySelector("[data-submit]").disabled = problems.length > 0 || state.busy;

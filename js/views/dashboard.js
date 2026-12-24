@@ -9,6 +9,7 @@
 import * as api from "../api.js";
 import { escape, notice } from "../ui.js";
 import * as model from "../dashboard-model.js";
+import { isFarmStaff, placeWords, seesEveryLocation } from "../organization-model.js";
 import { labelFor, receiverSummary, meterUnit } from "../equipment-model.js";
 import * as mm from "../maintenance-model.js";
 
@@ -34,7 +35,11 @@ const SUB_ICONS = { expired: "cross", soon: "clock", expiring: "clock", current:
 
 export function mountDashboard(root, { profile }) {
   const isCustomer = profile.role === "customer";
-  const isOwner = profile.role === "owner";
+  /** A farm's own staff: no customers, and their locations in place of stores. */
+  const isFarm = isFarmStaff(profile);
+  const words = placeWords(isFarm);
+  /** Whose numbers come from every store: they can pick one. */
+  const seesAll = seesEveryLocation(profile);
   const state = {
     today: model.localDay(),
     store: "",
@@ -142,7 +147,7 @@ export function mountDashboard(root, { profile }) {
         await Promise.all([
           summary?.not_ready ? readPage(lists.followUp, "followUp", 5, details) : null,
           readPage(lists.staff, "staff", STAFF_PAGE, details),
-          readPage(lists.customer, "customer", STAFF_PAGE, details),
+          isFarm ? null : readPage(lists.customer, "customer", STAFF_PAGE, details),
           readSubscriptions(subs, MORE),
         ]);
       }
@@ -219,7 +224,7 @@ export function mountDashboard(root, { profile }) {
 
   function scopeWords() {
     if (isCustomer) return profile.customers?.name || "Your farm";
-    if (isOwner) return state.store ? state.stores.find((s) => s.id === state.store)?.name ?? "One store" : "Every store";
+    if (seesAll) return state.store ? state.stores.find((s) => s.id === state.store)?.name ?? `One ${words.one}` : words.Every;
     return state.stores.find((s) => s.id === profile.location_id)?.name ?? "Your store";
   }
 
@@ -231,7 +236,7 @@ export function mountDashboard(root, { profile }) {
   function tilesBlock() {
     return `
       <section class="kpis" aria-label="At a glance">
-        ${model.tiles(state.summary, profile.role).map((tile) => `
+        ${model.tiles(state.summary, profile.role, isFarm).map((tile) => `
           <div class="kpi">
             <span class="kpi-label">${tile.tone !== "neutral" ? `<span class="kpi-dot tone-${escape(tile.tone)}" aria-hidden="true"></span>` : ""}${escape(tile.label)}</span>
             <span class="kpi-value">${escape(model.countWords(tile.value))}</span>
@@ -262,7 +267,7 @@ export function mountDashboard(root, { profile }) {
     const key = `${list}-${row.id}`;
     const open = state.expanded.has(key);
     const isNew = model.daysBetween(day, state.today) <= 7;
-    const where = [!isCustomer ? row.customer_name : null, !isCustomer && isOwner && !state.store ? row.store_name : null].filter(Boolean).join(" · ");
+    const where = [!isCustomer ? row.customer_name : null, !isCustomer && seesAll && !state.store ? row.store_name : null].filter(Boolean).join(" · ");
     const issues = details?.issues ?? [];
     return `
       <li class="insp${open ? " open" : ""}" id="insp-${escape(key)}">
@@ -356,7 +361,7 @@ export function mountDashboard(root, { profile }) {
     return `
       <section class="card dash-card">
         <div class="card-head">
-          <div><h2>Maintenance due</h2><p class="meta">${escape(isCustomer ? "Maintenance on your machines that's due soon or overdue." : "Items due soon or overdue on customers' machines, most overdue first.")}</p></div>
+          <div><h2>Maintenance due</h2><p class="meta">${escape(isCustomer ? "Maintenance on your machines that's due soon or overdue." : isFarm ? "Items due soon or overdue, most overdue first." : "Items due soon or overdue on customers' machines, most overdue first.")}</p></div>
         </div>
         ${shown.length ? `<ul class="renewals">${shown.map(maintenanceRow).join("")}</ul>` : '<p class="empty">Nothing due. Items show here as they reach 90% of their interval.</p>'}
         ${rows.length > shown.length ? `<button class="link more" data-action="more-maintenance">Show all ${rows.length}</button>` : ""}
@@ -368,7 +373,7 @@ export function mountDashboard(root, { profile }) {
       everyUnits: row.meter ? row.every_units : null, everyMonths: row.every_months, lastOn: row.last_on,
       lastValue: row.last_value, reading: row.reading, today: state.today,
     });
-    const where = [!isCustomer ? row.customer_name : null, !isCustomer && isOwner && !state.store ? row.store_name : null].filter(Boolean).join(" · ");
+    const where = [!isCustomer ? row.customer_name : null, !isCustomer && seesAll && !state.store ? row.store_name : null].filter(Boolean).join(" · ");
     return `
       <li class="renewal due-row">
         <span class="due-ring">
@@ -397,8 +402,8 @@ export function mountDashboard(root, { profile }) {
         </div>
         ${shown.length ? `<ul class="renewals">${shown.map((row) => {
           const day = model.localDay(row.finalized_at);
-          const where = [row.customer_name, isOwner && !state.store ? row.store_name : null].filter(Boolean).join(" · ");
-          const who = [row.done_by_customer ? "By the farm" : "By the dealer", String(row.technician_name ?? "").trim()].filter(Boolean).join(" · ");
+          const where = [row.customer_name, seesAll && !state.store ? row.store_name : null].filter(Boolean).join(" · ");
+          const who = [isFarm ? "" : row.done_by_customer ? "By the farm" : "By the dealer", String(row.technician_name ?? "").trim()].filter(Boolean).join(" · ");
           return `
             <li class="renewal">
               <span class="state tone-fail">${icon("alert")}<span>${escape(mm.problems(row.problems))}</span></span>
@@ -445,7 +450,7 @@ export function mountDashboard(root, { profile }) {
 
   function renewalRow(row) {
     const sub = model.subscriptionState(row.expiration_date, state.today);
-    const where = [model.machineName(row), !isCustomer ? row.customer_name : null, !isCustomer && isOwner && !state.store ? row.store_name : null].filter(Boolean).join(" · ");
+    const where = [model.machineName(row), !isCustomer ? row.customer_name : null, !isCustomer && seesAll && !state.store ? row.store_name : null].filter(Boolean).join(" · ");
     return `
       <li class="renewal">
         ${badge({ label: sub.label, tone: sub.tone, icon: SUB_ICONS[sub.key] })}
@@ -479,9 +484,9 @@ export function mountDashboard(root, { profile }) {
           <p class="meta">${escape([scopeWords(), updatedWords()].filter(Boolean).join(" · "))}</p>
         </div>
         <div class="actions">
-          ${isOwner ? `<label class="inline">Store
+          ${seesAll ? `<label class="inline">${words.One}
             <select data-store>
-              <option value="">Every store</option>
+              <option value="">${words.Every}</option>
               ${active.map((store) => `<option value="${escape(store.id)}"${store.id === state.store ? " selected" : ""}>${escape(store.name)}</option>`).join("")}
             </select></label>` : ""}
           ${refresh}
@@ -506,8 +511,8 @@ export function mountDashboard(root, { profile }) {
           : `
             ${state.lists.followUp.rows.length ? staffListCard("followUp", "Needs follow-up", "Machines whose newest inspection failed a check, newest first.", "") : ""}
             <div class="dash-columns">
-              ${staffListCard("staff", "Recent inspections", "Finished by your technicians on customers' machines.", "No finished inspections yet.")}
-              ${staffListCard("customer", "Customer inspections", "Done by customers themselves in the app.", "No customer inspections yet.")}
+              ${staffListCard("staff", "Recent inspections", isFarm ? "Finished ones, newest first." : "Finished by your technicians on customers' machines.", "No finished inspections yet.")}
+              ${isFarm ? "" : staffListCard("customer", "Customer inspections", "Done by customers themselves in the app.", "No customer inspections yet.")}
             </div>
             <div class="dash-columns">
               ${maintenanceCard()}

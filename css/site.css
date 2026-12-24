@@ -311,6 +311,13 @@ form.card .actions { display: flex; gap: 8px; margin-top: 12px; }
 .store .hint { margin-bottom: 12px; }
 .store.off .store-name input { color: var(--text-secondary); }
 
+/* A new organization: dealer or farm. */
+.kind-choice { border: 0; margin: 0 0 14px; padding: 0; display: grid; gap: 8px; }
+.kind-choice legend { padding: 0; font-weight: 600; margin-bottom: 6px; }
+.kind-choice .check { align-items: flex-start; }
+.kind-choice input { margin-top: 4px; }
+.kind-choice .hint { margin: 0; display: block; }
+
 /* ---------- customers and machines */
 
 [hidden] { display: none !important; }

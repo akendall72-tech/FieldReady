@@ -156,7 +156,7 @@ export function shareWords(count, total) {
 // ---------------------------------------------------------------- the numbers
 
 /** The tiles across the top: label, value, and a line saying what it counts. */
-export function tiles(summary, role) {
+export function tiles(summary, role, farm = false) {
   const s = summary ?? {};
   const n = (column) => Number(s[column] ?? 0);
   const renew = toRenew(s);
@@ -169,7 +169,7 @@ export function tiles(summary, role) {
     ];
   }
   return [
-    { key: "recent", label: "Inspections", value: n("inspections_30"), caption: `Finished in the last 30 days · ${n("customer_inspections_30")} by customers`, tone: "neutral" },
+    { key: "recent", label: "Inspections", value: n("inspections_30"), caption: farm ? "Finished in the last 30 days" : `Finished in the last 30 days · ${n("customer_inspections_30")} by customers`, tone: "neutral" },
     { key: "notReady", label: "Not ready", value: n("not_ready"), caption: "Machines whose newest inspection failed a check", tone: n("not_ready") ? "fail" : "ready" },
     { key: "due", label: "Due for inspection", value: n("not_inspected_year"), caption: `Of ${plural(n("machines"), "active machine")}, not inspected in 12 months`, tone: n("not_inspected_year") ? "warning" : "ready" },
     { key: "renew", label: "Subscriptions to renew", value: renew, caption: "Expired or due within 90 days", tone: renew ? "urgent" : "ready" },
