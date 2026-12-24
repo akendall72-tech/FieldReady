@@ -41,7 +41,10 @@ export const LISTS = [
     id: "machine_question",
     title: "Machine questions",
     about: "Asked when a machine is added or edited, for the equipment types each is used on. Checklist checks can apply only to some answers, like tracks or a front loader.",
-    settings: [USED_ON],
+    settings: [
+      { key: "typed", type: "bool", label: "People can type an answer that isn't in the list" },
+      USED_ON,
+    ],
     fixed: [],
   },
   {

@@ -6,7 +6,7 @@
 import {
   canEdit, canManage, customerOwns, storesFor, canDeleteMachine, canDeleteCustomer, historyWords, customerProblems, machineProblems, cleanMachine,
   isFactoryIntegrated, steeringFor, choices, hasCorrectionLevel, serviceGroups, featureChanges, featureStates, machineName,
-  findCustomers, canHaveGuidance, hasPlanterTechnology, questionsFor, answerChoices, cleanAnswers,
+  findCustomers, canHaveGuidance, hasPlanterTechnology, questionsFor, answerChoices, cleanAnswers, allowsTyped, isTypedAnswer, typedAnswer, TYPED_ANSWER_LIMIT,
   softwareFits, softwareFor, softwareAfterSystemChange,
   tiesSubscriptionsToReceivers, isReceiver, receiverSummary, receiverMoveTargets, subscriptionProblems, moveQuestion,
   metersFor, meterUnit, meterNumber, formatReading, meterProblem, meterReadingFrom, withReading,
@@ -135,6 +135,21 @@ check("answers sit under their question; a hidden one shows only when chosen", a
   && answerChoices(typed, "undercarriage", "steel").map((a) => a.value).join() === "wheels,tracks,steel");
 check("saved answers drop blanks and other types' questions, but keep unknown ones",
   JSON.stringify(cleanAnswers(typed, "combine", { undercarriage: "tracks", balerType: "round", loader: "", future: "x" })) === '{"undercarriage":"tracks","future":"x"}');
+{
+  // Typed answers: only for a question that allows them, saved as the text itself.
+  const open = typed.map((row) => (row.value === "undercarriage" ? { ...row, details: { ...row.details, typed: true } } : row));
+  check("a question takes typed answers only when its setting is on", allowsTyped(open, "undercarriage")
+    && !allowsTyped(typed, "undercarriage") && !allowsTyped(open, "balerType"));
+  check("an answer the list doesn't have was typed; a hidden one wasn't", isTypedAnswer(open, "undercarriage", "Half tracks")
+    && !isTypedAnswer(open, "undercarriage", "tracks") && !isTypedAnswer(open, "undercarriage", "steel") && !isTypedAnswer(open, "undercarriage", " "));
+  check("typed text is tidied, and naming a listed answer picks it", typedAnswer(open, "undercarriage", "  Half   tracks ") === "Half tracks"
+    && typedAnswer(open, "undercarriage", "TRACKS ") === "tracks" && typedAnswer(open, "undercarriage", "x".repeat(200)).length === TYPED_ANSWER_LIMIT);
+  check("saving tidies typed answers only where they're allowed",
+    JSON.stringify(cleanAnswers(open, "combine", { undercarriage: " Half  tracks" })) === '{"undercarriage":"Half tracks"}'
+    && JSON.stringify(cleanAnswers(open, "combine", { undercarriage: "wheels " })) === '{"undercarriage":"wheels"}'
+    && JSON.stringify(cleanAnswers(open, "combine", { undercarriage: "   " })) === "{}"
+    && cleanAnswers(typed, "combine", { undercarriage: "Half  tracks" }).undercarriage === "Half  tracks");
+}
 check("a cleaned machine carries its answers", cleanMachine({ manufacturer: "Gleaner", equipment_type: "combine", details: { undercarriage: "tracks" } }, typed).details.undercarriage === "tracks");
 
 // Features

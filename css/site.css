@@ -154,6 +154,7 @@ legend { font-weight: 700; padding: 0 6px; }
 .tools { display: inline-flex; gap: 6px; align-items: center; }
 
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
+.typed-answer { margin-top: 8px; }
 
 .steps .step { display: grid; grid-template-columns: 28px 1fr auto; gap: 8px; align-items: start; margin-top: 10px; }
 .steps .step textarea { margin: 0; }
@@ -187,6 +188,7 @@ legend { font-weight: 700; padding: 0 6px; }
 .option-head .tools { padding-bottom: 6px; }
 .option-settings { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
 .option-settings label.check { margin-top: 14px; }
+.option-settings > label.check { align-self: start; }
 .option-foot { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: baseline; margin-top: 10px; }
 .option-foot label.check { margin: 0; }
 .option-foot .hint { margin: 0; }

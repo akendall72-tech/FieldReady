@@ -26,6 +26,9 @@ const BLANK_SUBSCRIPTION = {
   source: "notVerified", checked_on: null, notes: "",
 };
 
+/** The "Not on the list…" choice; no answer is saved as this (their values are letters and numbers). */
+const TYPED = "#typed";
+
 /**
  * @param ctx {profile, machineId (null for a new machine), customerId, customers, stores, options, onClose}
  * Returns a function that says whether it's fine to leave (no unsaved changes, or the person agrees).
@@ -42,6 +45,8 @@ export function mountMachine(root, ctx) {
     /** Unsaved edits to components and subscriptions, by id ("new" for one being added). */
     components: {},
     subscriptions: {},
+    /** Questions being answered by typing ("Not on the list…" chosen). */
+    typing: new Set(),
     /** The customer's machines, for moving a receiver between them. */
     farmMachines: [],
     /** Update Readings: open, and what's typed for each meter ({ text, cantRead, reason, confirmedLower }). */
@@ -222,16 +227,30 @@ export function mountMachine(root, ctx) {
     return `
       <h3>About this machine</h3>
       <div class="grid2">
-        ${questions.map((question) => `
+        ${questions.map((question) => {
+          const answer = d.details[question.value];
+          const typing = isTyping(question.value);
+          const key = escape(question.value);
+          const select = `
           <label>${escape(question.label)}
-            <select data-answer="${escape(question.value)}"${disabled()}>
+            <select data-answer="${key}"${disabled()}>
               <option value="">Not answered</option>
-              ${model.answerChoices(rows, question.value, d.details[question.value]).map((answer) => `<option value="${escape(answer.value)}"${attr("selected", answer.value === d.details[question.value])}>${escape(answer.label)}${answer.active === false ? " (hidden)" : ""}</option>`).join("")}
+              ${model.answerChoices(rows, question.value, typing ? null : answer).map((choice) => `<option value="${escape(choice.value)}"${attr("selected", !typing && choice.value === answer)}>${escape(choice.label)}${choice.active === false ? " (hidden)" : ""}</option>`).join("")}
+              ${model.allowsTyped(rows, question.value) ? `<option value="${TYPED}"${attr("selected", typing)}>Not on the list…</option>` : ""}
             </select>
-          </label>`).join("")}
+          </label>`;
+          return typing ? `
+          <div>${select}
+            <input class="typed-answer" data-typed="${key}" value="${escape(answer ?? "")}" maxlength="${model.TYPED_ANSWER_LIMIT}" placeholder="Type the answer" aria-label="${escape(question.label)}: type the answer" autocomplete="off"${disabled()}>
+          </div>` : select;
+        }).join("")}
       </div>
-      <p class="hint">Checklists include or skip checks based on these answers. Leave any you can't confirm unanswered; every check stays in.</p>`;
+      <p class="hint">Checklists include or skip checks based on these answers. Leave any you can't confirm unanswered; every check stays in.${questions.some((question) => model.allowsTyped(rows, question.value)) ? " An answer you type in keeps every check too." : ""}</p>`;
   }
+
+  /** Whether a question shows its text box: chosen just now, or its saved answer was typed. */
+  const isTyping = (question) => model.allowsTyped(rows, question)
+    && (state.typing.has(question) || model.isTypedAnswer(rows, question, state.draft.details[question]));
 
   /** Service meters (SMU): each meter's last reading, and Update Readings for whoever may change the machine. */
   function metersCard() {
@@ -879,8 +898,24 @@ export function mountMachine(root, ctx) {
       return;
     }
     if (element.dataset.answer && state.draft) {
-      if (element.value) state.draft.details[element.dataset.answer] = element.value;
-      else delete state.draft.details[element.dataset.answer];
+      const question = element.dataset.answer;
+      const wasTyping = isTyping(question);
+      const typing = element.value === TYPED;
+      if (typing) state.typing.add(question);
+      else state.typing.delete(question);
+      if (element.value && !typing) state.draft.details[question] = element.value;
+      else delete state.draft.details[question];
+      if (typing !== wasTyping) {
+        render();
+        root.querySelector(`[data-${typing ? "typed" : "answer"}="${CSS.escape(question)}"]`)?.focus();
+      }
+      return;
+    }
+    if (element.dataset.typed && state.draft) {
+      const question = element.dataset.typed;
+      state.typing.add(question);
+      if (element.value.trim()) state.draft.details[question] = element.value;
+      else delete state.draft.details[question];
       return;
     }
     if (element.dataset.field && state.draft) {
@@ -1029,6 +1064,7 @@ export function mountMachine(root, ctx) {
 
   async function reload() {
     state.machine = await api.loadMachine(state.machine.id);
+    state.typing.clear();
     state.draft = draftFrom(state.machine);
     state.saved = JSON.stringify(state.draft);
   }

@@ -79,6 +79,9 @@ const sample = () => [
     && LISTS.find((list) => list.id === "equipment_type").settings.map((setting) => setting.key).join() === "symbol,guidance,planter");
   check("machine questions say which types ask them, and answers sit under their question",
     hasUsedOn("machine_question") && LISTS.find((list) => list.id === "machine_answer").parentList === "machine_question");
+  check("a machine question can take typed answers, off until someone turns it on",
+    LISTS.find((list) => list.id === "machine_question").settings.map((setting) => `${setting.key}:${setting.type}`).join() === "typed:bool,equipment:equipment"
+    && newOption([], "machine_question", "Product control").details.typed === false);
   check("rows saved without an icon show the app's own", shownSymbol(row("equipment_type", "tractor", "Tractor", 0)) === "steeringwheel"
     && shownSymbol(row("equipment_type", "planter", "Planter", 1)) === "leaf"
     && shownSymbol({ ...row("equipment_type", "combine", "Combine", 2), details: { symbol: "gearshape.2" } }) === "gearshape.2"

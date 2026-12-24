@@ -119,14 +119,38 @@ export function cleanMachine(machine, rows = []) {
 
 /**
  * A machine's answers as saved: answered questions only, dropping answers to questions that only
- * other equipment types ask (a question this page doesn't know is kept).
+ * other equipment types ask (a question this page doesn't know is kept). Typed answers are tidied.
  */
 export function cleanAnswers(rows, type, details) {
   return Object.fromEntries(Object.entries(details ?? {}).filter(([question, answer]) => {
     if (!question || !String(answer ?? "").trim()) return false;
     const known = rows.find((row) => row.list === "machine_question" && row.value === question);
     return !known || usedOn(known).includes(type);
-  }));
+  }).map(([question, answer]) => [question,
+    allowsTyped(rows, question) && isTypedAnswer(rows, question, answer) ? typedAnswer(rows, question, answer) : answer]));
+}
+
+// Typed answers (2026-12-24): a question whose `typed` setting is on takes an answer its list doesn't
+// have. It's saved as the text itself, which the app, this page, and reports show as written. Mirrors
+// the app's OptionCatalog (allowsTypedAnswer, isTyped, typedAnswer).
+
+/** The longest answer someone may type. */
+export const TYPED_ANSWER_LIMIT = 80;
+
+/** Whether people may type an answer the question's list doesn't have. */
+export const allowsTyped = (rows, question) =>
+  rows.some((row) => row.list === "machine_question" && row.value === question && row.details?.typed === true);
+
+/** Whether an answer was typed in: the question's list, hidden answers included, doesn't have it. */
+export const isTypedAnswer = (rows, question, answer) => Boolean(String(answer ?? "").trim())
+  && !optionsIn(rows, "machine_answer", question).some((row) => row.value === answer);
+
+/** What a typed answer is saved as: the listed answer when it names one (ignoring case), else the tidied text. */
+export function typedAnswer(rows, question, text) {
+  const tidy = String(text ?? "").replace(/\s+/g, " ").trim();
+  const same = (other) => other.toLowerCase() === tidy.toLowerCase();
+  const listed = optionsIn(rows, "machine_answer", question).find((row) => row.active && (same(row.label) || same(row.value)));
+  return listed ? listed.value : tidy.slice(0, TYPED_ANSWER_LIMIT).trim();
 }
 
 // ---------------------------------------------------------------- options
