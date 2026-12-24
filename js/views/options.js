@@ -21,6 +21,8 @@ export function mountOptions(root, { profile }) {
     parents: {},
     /** For lists with "used on": the equipment type shown, or "" for all. */
     equipment: "",
+    /** The options opened to change (by key); the rest show one line each. */
+    open: new Set(),
     busy: false,
     loadError: null,
     nextKey: 1,
@@ -157,7 +159,10 @@ export function mountOptions(root, { profile }) {
     const empty = list.empty ?? "No options in this list yet.";
     return `
       <div class="card">
-        <h2>${escape(list.title)}</h2>
+        <div class="option-list-head">
+          <h2>${escape(list.title)}</h2>
+          ${rows.length > 1 ? `<button class="link" data-action="toggle-all">${toggleAllLabel(rows)}</button>` : ""}
+        </div>
         <p class="hint">${escape(list.about)}</p>
         ${parentPicker}
         ${equipmentPicker}
@@ -170,8 +175,22 @@ export function mountOptions(root, { profile }) {
       </div>`;
   }
 
+  const allOpen = (rows) => rows.every((row) => state.open.has(keyOf(row)));
+  const toggleAllLabel = (rows) => (allOpen(rows) ? "Close All" : "Open All");
+
+  /** What an option shows while it's closed: its name, whether it's hidden, and its settings in a few words. */
+  function optionTitle(row) {
+    const summary = model.optionSummary(state.rows, row);
+    return `
+      <span class="option-title">${escape(row.label.trim() || "No name")}</span>
+      ${row.active ? "" : '<span class="tag">Hidden</span>'}
+      ${row.id ? "" : '<span class="tag tag-new">New</span>'}
+      ${summary ? `<span class="option-summary">${escape(summary)}</span>` : ""}`;
+  }
+
   function optionRow(row, index, count) {
     const key = escape(keyOf(row));
+    const open = state.open.has(keyOf(row));
     const canHide = model.canHide(row);
     const disabled = attr("disabled", !canEdit);
     const settings = (info().settings ?? []).filter((setting) => !setting.except?.includes(row.value)).map((setting) => settingInput(row, setting)).join("");
@@ -179,7 +198,7 @@ export function mountOptions(root, { profile }) {
     return `
       <li class="option${row.active ? "" : " hidden-option"}" data-row="${key}">
         <div class="option-head">
-          <label class="option-name">Name <input data-field="label" data-key="${key}" value="${escape(row.label)}"${disabled}></label>
+          <button class="option-toggle" data-action="toggle" data-key="${key}" aria-expanded="${open}" aria-controls="option-${key}">${optionTitle(row)}</button>
           ${canEdit ? `
             <span class="tools">
               <button class="icon" data-action="up" data-key="${key}"${attr("disabled", index === 0)} aria-label="Move up" title="Move up">↑</button>
@@ -187,11 +206,14 @@ export function mountOptions(root, { profile }) {
               ${row.id ? "" : `<button class="danger" data-action="remove" data-key="${key}">Remove</button>`}
             </span>` : ""}
         </div>
+        <div class="option-body" id="option-${key}"${attr("hidden", !open)}>
+        <label class="option-name">Name <input data-field="label" data-key="${key}" value="${escape(row.label)}"${disabled}></label>
         ${row.list === "machine_question" && model.answeredByHeaders(row.value) ? '<p class="hint">Not asked anymore: the headers attached to the machine answer it. Checklist checks that depend on it keep working.</p>' : ""}
         ${settings ? `<div class="option-settings">${settings}</div>` : ""}
         <div class="option-foot">
           <label class="check"><input type="checkbox" data-field="active" data-key="${key}"${attr("checked", row.active)}${attr("disabled", !canEdit || (!canHide && row.active))}> Offered in the app</label>
           <span class="hint">${manual}${row.id ? `Saved as <code>${escape(row.value)}</code>` : `Will be saved as <code>${escape(row.value)}</code>`}${canHide ? "" : ". The app relies on this one, so it can be renamed but not hidden"}.</span>
+        </div>
         </div>
       </li>`;
   }
@@ -330,7 +352,24 @@ export function mountOptions(root, { profile }) {
       default:
         return;
     }
+    const title = element.closest("[data-row]")?.querySelector(".option-toggle");
+    if (title) title.innerHTML = optionTitle(row);
     refreshStatus();
+  }
+
+  /** Opens or closes options where they stand, so nothing being typed is redrawn. */
+  function setOpen(rows, open) {
+    for (const row of rows) {
+      const key = String(keyOf(row));
+      if (open) state.open.add(keyOf(row));
+      else state.open.delete(keyOf(row));
+      const item = [...root.querySelectorAll("[data-row]")].find((element) => element.dataset.row === key);
+      item?.querySelector(".option-toggle")?.setAttribute("aria-expanded", String(open));
+      const body = item?.querySelector(".option-body");
+      if (body) body.hidden = !open;
+    }
+    const all = root.querySelector('[data-action="toggle-all"]');
+    if (all) all.textContent = toggleAllLabel(visibleRows());
   }
 
   function onSubmit(event) {
@@ -344,6 +383,7 @@ export function mountOptions(root, { profile }) {
     const row = model.newOption(state.rows, state.list, label, { organizationId: profile.organization_id, parent: under, equipment });
     row._key = `new-${state.nextKey++}`;
     state.rows.push(row);
+    state.open.add(row._key);
     render();
     root.querySelector(`[data-field="label"][data-key="${row._key}"]`)?.focus();
   }
@@ -357,6 +397,12 @@ export function mountOptions(root, { profile }) {
       case "select-list":
         state.list = element.dataset.list;
         return render();
+      case "toggle": {
+        const row = rowFor(element.dataset.key);
+        if (row) setOpen([row], !state.open.has(keyOf(row)));
+        return;
+      }
+      case "toggle-all": return setOpen(visibleRows(), !allOpen(visibleRows()));
       case "save": return save();
       case "discard": return discard();
     }

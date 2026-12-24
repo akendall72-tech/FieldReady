@@ -7,7 +7,7 @@
 
 import {
   LISTS, SYMBOLS, optionsIn, canHide, newValue, newOption, moveOption, problems, baseline, changes, hasUsedOn, usedOn, usedWith, shownSymbol,
-  listInfo, MACHINE_LISTS, numberSetting, defaultProblem, answeredByHeaders,
+  listInfo, MACHINE_LISTS, numberSetting, defaultProblem, answeredByHeaders, optionSummary,
 } from "../js/options-model.js";
 
 let passed = 0;
@@ -196,6 +196,33 @@ if (seedPath) {
     && listInfo("equipment_type").settings.find((s) => s.key === "usesHeaders").except.includes("header"));
   check("the three header questions are answered by the headers", ["combineHeader", "windrowerHeader", "forageHeader"].every(answeredByHeaders) && !answeredByHeaders("headerType"));
   check("Weekly check stays an inspection type", listInfo("inspection_type").fixed.includes("weekly"));
+}
+
+// What a closed option says on the Machine options page
+{
+  const rows = [
+    row("equipment_type", "tractor", "Tractor", 0, { details: { guidance: true } }),
+    row("equipment_type", "combine", "Combine", 1, { details: { guidance: true, usesHeaders: true } }),
+    row("equipment_type", "baler", "Baler", 2),
+    row("equipment_type", "drill", "Grain drill", 3),
+    row("equipment_type", "header", "Header", 4, { details: { usesHeaders: true } }),
+    row("guidance_system", "ptx", "PTx", 0),
+    row("service_meter", "engineHours", "Engine hours", 0, { details: { equipment: ["tractor"] } }),
+  ];
+  const says = (list, value, details) => optionSummary(rows, row(list, value, value, 0, { details }));
+  check("a type says what it's set to", optionSummary(rows, rows[1]) === "Guidance · Uses headers" && optionSummary(rows, rows[2]) === "");
+  check("…and never a setting it doesn't have", optionSummary(rows, rows[4]) === "");
+  check("up to three types are named, in the list's order", says("feature", "x", { equipment: ["baler", "tractor", "combine"] }) === "Tractor, Combine, Baler");
+  check("more are counted", says("feature", "x", { equipment: ["tractor", "combine", "baler", "drill"] }) === "Tractor, Combine + 2 more");
+  check("every type is All equipment", says("feature", "x", { equipment: ["tractor", "combine", "baler", "drill", "header"] }) === "All equipment");
+  check("no type says so", says("feature", "x", { equipment: [] }) === "Not used on any type");
+  check("a question says if answers can be typed", says("machine_question", "x", { equipment: ["combine"], typed: true }) === "Typed answers allowed · Combine");
+  check("…or that headers answer it", says("machine_question", "combineHeader", { equipment: ["combine"] }) === "Answered by the headers attached · Combine");
+  check("a meter's unit is always said", says("service_meter", "x", { equipment: ["baler"] }).endsWith(" · Baler") && !says("service_meter", "x", { equipment: ["baler"] }).startsWith(" "));
+  check("a maintenance item names its meter", says("maintenance_task", "x", { meter: "engineHours", equipment: ["tractor"] }) === "Follows Engine hours · Tractor");
+  check("software says its systems", says("guidance_software", "x", { systems: ["ptx"] }) === "PTx" && says("guidance_software", "x", {}) === "Every system");
+  check("steering says whether its checks apply", says("steering", "x", { autoSteer: true }) !== says("steering", "x", { autoSteer: false }) && says("steering", "x", { autoSteer: null }) === "");
+  check("every tick on this page has its few words", MACHINE_LISTS.every((list) => (list.settings ?? []).every((s) => s.type !== "bool" || s.short)));
 }
 
 print(`${passed} passed, ${failures.length} failed`);

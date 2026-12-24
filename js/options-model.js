@@ -32,9 +32,9 @@ export const LISTS = [
     about: "The kinds of machine. Each type has its own machine questions; its settings decide the technology questions and which inspections it's offered. Machine checklists name the types they're for.",
     settings: [
       { key: "symbol", type: "symbol", label: "Icon" },
-      { key: "guidance", type: "bool", label: "Can have guidance: asks the guidance questions and offers Guidance inspections" },
-      { key: "planter", type: "bool", label: "Precision Planting technology: records planter products and offers Planter inspections" },
-      { key: "usesHeaders", type: "bool", label: "Uses headers: headers can be attached to it and picked for its inspections", except: ["header"] },
+      { key: "guidance", type: "bool", label: "Can have guidance: asks the guidance questions and offers Guidance inspections", short: "Guidance" },
+      { key: "planter", type: "bool", label: "Precision Planting technology: records planter products and offers Planter inspections", short: "Precision Planting" },
+      { key: "usesHeaders", type: "bool", label: "Uses headers: headers can be attached to it and picked for its inspections", short: "Uses headers", except: ["header"] },
     ],
     fixed: ["tractor", "planter", "header"],
   },
@@ -43,7 +43,7 @@ export const LISTS = [
     title: "Machine questions",
     about: "Asked when a machine is added or edited, for the equipment types each is used on. Checklist checks can apply only to some answers, like tracks or a front loader.",
     settings: [
-      { key: "typed", type: "bool", label: "People can type an answer that isn't in the list" },
+      { key: "typed", type: "bool", label: "People can type an answer that isn't in the list", short: "Typed answers allowed" },
       USED_ON,
     ],
     fixed: [],
@@ -95,7 +95,7 @@ export const LISTS = [
     about: "The first question about a tractor's technology. Checklist checks can apply to some systems only.",
     settings: [
       { key: "subtitle", type: "text", label: "Description", hint: "Shown under the name in the app" },
-      { key: "factoryIntegrated", type: "bool", label: "Factory-integrated: guidance software and steering are built in" },
+      { key: "factoryIntegrated", type: "bool", label: "Factory-integrated: guidance software and steering are built in", short: "Factory-integrated" },
     ],
     fixed: ["other"],
   },
@@ -117,7 +117,7 @@ export const LISTS = [
     id: "correction_type",
     title: "Correction types",
     about: "Where the machine's GNSS correction comes from. Each has its own list of services.",
-    settings: [{ key: "paid", type: "bool", label: "Normally needs a paid subscription (flagged when none is recorded)" }],
+    settings: [{ key: "paid", type: "bool", label: "Normally needs a paid subscription (flagged when none is recorded)", short: "Paid subscription" }],
     fixed: ["unknown"],
   },
   {
@@ -152,7 +152,7 @@ export const LISTS = [
     settings: [
       USED_ON,
       { key: "symbol", type: "symbol", label: "Icon" },
-      { key: "correctionLevel", type: "bool", label: "Has a correction level (like a GNSS receiver)" },
+      { key: "correctionLevel", type: "bool", label: "Has a correction level (like a GNSS receiver)", short: "Has a correction level" },
     ],
     fixed: ["display", "receiver", "controller", "steering", "other"],
   },
@@ -174,7 +174,7 @@ export const LISTS = [
     id: "not_tested_reason",
     title: "Reasons not tested",
     about: "Why a check wasn't done.",
-    settings: [{ key: "needsDetail", type: "bool", label: "The technician must describe the reason" }],
+    settings: [{ key: "needsDetail", type: "bool", label: "The technician must describe the reason", short: "Needs a description" }],
     fixed: ["other"],
   },
 ];
@@ -271,6 +271,50 @@ export const usedOn = (row) => (Array.isArray(row.details?.equipment) ? row.deta
 
 /** The guidance systems guidance software is used with; none means every system. */
 export const usedWith = (row) => (Array.isArray(row.details?.systems) ? row.details.systems : []);
+
+/** Names in one short line: all of them up to three, else the first two and how many more. */
+const shortList = (names) => (names.length <= 3 ? names.join(", ") : `${names.slice(0, 2).join(", ")} + ${names.length - 2} more`);
+
+/**
+ * An option's settings in a few words, shown beside its name while it's closed on the Machine options
+ * page. Text settings and icons are left out; empty when there's nothing worth saying.
+ */
+export function optionSummary(rows, row) {
+  const names = (list, values) => optionsIn(rows, list).filter((option) => values.includes(option.value)).map((option) => option.label);
+  const parts = [];
+  if (row.list === "machine_question" && answeredByHeaders(row.value)) parts.push("Answered by the headers attached");
+  for (const setting of listInfo(row.list)?.settings ?? []) {
+    if (setting.except?.includes(row.value)) continue;
+    const value = row.details?.[setting.key];
+    switch (setting.type) {
+      case "bool":
+        if (value === true) parts.push(setting.short);
+        break;
+      case "tristate":
+        if (value === true) parts.push("Steering checks apply");
+        if (value === false) parts.push("Skips steering checks");
+        break;
+      case "choice":
+        parts.push((setting.choices.find((choice) => choice.value === value) ?? setting.choices[0]).label);
+        break;
+      case "meter":
+        if (value) parts.push(`Follows ${names("service_meter", [value])[0] ?? value}`);
+        break;
+      case "equipment": {
+        const types = names("equipment_type", usedOn(row));
+        const every = optionsIn(rows, "equipment_type").length;
+        parts.push(types.length === 0 ? "Not used on any type" : types.length === every ? "All equipment" : shortList(types));
+        break;
+      }
+      case "systems": {
+        const systems = names("guidance_system", usedWith(row));
+        parts.push(systems.length ? shortList(systems) : "Every system");
+        break;
+      }
+    }
+  }
+  return parts.join(" · ");
+}
 
 /** The options of one list (and one parent, for correction services), in order. */
 export function optionsIn(rows, list, parent = null) {
